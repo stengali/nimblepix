@@ -27,6 +27,9 @@ func decodeWebP(r io.Reader) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
+	if img.Bounds().Empty() {
+		return nil, errWebP
+	}
 	var m *image.YCbCr
 	switch src := img.(type) {
 	case *image.YCbCr:
