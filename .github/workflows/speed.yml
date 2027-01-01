@@ -2,7 +2,7 @@ name: speed
 on:
   workflow_dispatch:
   push:
-    paths: ["compare/speed/**", ".github/workflows/speed.yml"]
+    paths: ["compare/speed/**", "compare/rivals/**", ".github/workflows/speed.yml"]
 permissions:
   contents: read
 jobs:
@@ -21,3 +21,7 @@ jobs:
           cache-dependency-path: "**/go.sum"
       - run: go run ./speed | tee -a "$GITHUB_STEP_SUMMARY"
         working-directory: compare
+      - name: Against arez and jpegn
+        run: go run . | tee -a "$GITHUB_STEP_SUMMARY"
+        working-directory: compare/rivals
+        env: {GOEXPERIMENT: simd}

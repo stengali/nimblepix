@@ -1,0 +1,6 @@
+github.com/gen2brain/jpegn v0.7.2 h1:oY/DN9iJGU8OgN2ht9nnpCmGunBKsBj6BFSOFd5VlkA=
+github.com/gen2brain/jpegn v0.7.2/go.mod h1:eLK7Phns9KIRBI12Ku4z1yHG9tSR8/lE77rsG9oq9LU=
+github.com/pgaskin/arez v0.0.2 h1:HHfsrv9KvbKzJvnjo2qkU6FZFdfkUdhIK5c4C0NHUxQ=
+github.com/pgaskin/arez v0.0.2/go.mod h1:ZwLJivf53rPUrE8QTOlA88bjh2S+kKA5L1R8TXZOXqY=
+golang.org/x/image v0.49.0 h1:Qtqdy1fMtVp/Lg1555q6Xv/m6KmImY62ehi5b+qsbxI=
+golang.org/x/image v0.49.0/go.mod h1:Z/n6QWDp5NMaE+pq/cGnoSYXTDNMrrvXbw32qa2azgM=
