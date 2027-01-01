@@ -108,7 +108,7 @@ Good to know:
 - The test makes very small pictures from large ones, where nimblepix gains most.
 - Two newer libraries are closer in speed. [pgaskin/arez](https://github.com/pgaskin/arez) shrinks photos about as fast and is often faster on opaque pictures, but needs Go's experimental `GOEXPERIMENT=simd` build. [gen2brain/jpegn](https://github.com/gen2brain/jpegn) opens ordinary JPEGs more slowly than nimblepix, but is faster at progressive ones and at saving. Together they do the whole job in about the same time. See for yourself with `cd compare/rivals && GOEXPERIMENT=simd go run .`
 - The fast JPEG reader handles ordinary ("baseline") files. Progressive files, which some websites use, go to Go's own reader at its normal speed.
-- Saving uses Go's own code and is not faster.
+- Saving is faster for opaque pictures. Gray ones use Go's own code.
 - The vector code runs on Intel and AMD processors with AVX2 and on 64-bit ARM, such as Apple's. Other processors use plain Go code, which is slower.
 
 ## Credits

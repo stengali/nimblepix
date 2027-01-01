@@ -8,7 +8,6 @@ import (
 	"image"
 	"image/draw"
 	"image/gif"
-	"image/jpeg"
 	"image/png"
 	"io"
 	"os"
@@ -73,6 +72,7 @@ type decodeConfig struct {
 	orient     bool
 	maxPixels  int64
 	forW, forH int
+	fileSize   int
 }
 
 // DecodeOption changes how Decode and Open work.
@@ -111,6 +111,7 @@ func Decode(r io.Reader, opts ...DecodeOption) (image.Image, error) {
 	for _, opt := range opts {
 		opt(&cfg)
 	}
+	cfg.fileSize = sizeOf(r)
 	turn := 0
 	if cfg.orient {
 		br := bufio.NewReaderSize(r, headerSize)
@@ -265,12 +266,7 @@ func Encode(w io.Writer, img image.Image, format Format, opts ...EncodeOption) e
 	}
 	switch format {
 	case JPEG:
-		// The JPEG encoder is much faster with RGBA, and opaque pixels are the
-		// same in both layouts.
-		if src, ok := img.(*image.NRGBA); ok && src.Opaque() {
-			img = &image.RGBA{Pix: src.Pix, Stride: src.Stride, Rect: src.Rect}
-		}
-		return jpeg.Encode(w, img, &jpeg.Options{Quality: cfg.jpegQuality})
+		return encodeJPEG(w, img, cfg.jpegQuality)
 	case PNG:
 		enc := png.Encoder{CompressionLevel: cfg.png}
 		return enc.Encode(w, img)

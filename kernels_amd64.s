@@ -327,7 +327,9 @@ DATA idctk<>+40(SB)/4, $25172
 DATA idctk<>+44(SB)/4, $12299
 DATA idctk<>+48(SB)/4, $1024
 DATA idctk<>+52(SB)/4, $33685504
-GLOBL idctk<>(SB), RODATA|NOPTR, $56
+DATA idctk<>+56(SB)/4, $16384
+DATA idctk<>+60(SB)/4, $128
+GLOBL idctk<>(SB), RODATA|NOPTR, $64
 
 #define MULK(at, src, dst) \
 	VPBROADCASTD idctk<>+at(SB), Y15 \
@@ -467,4 +469,328 @@ TEXT ·idctASM(SB), NOSPLIT, $0-40
 	VMOVQ X7, (R8)(DX*2)
 	VMOVHPS X7, (R8)(CX*1)
 	VZEROUPPER
+	RET
+
+// The weights of convertLines in jpegsave.go as pairs for red and blue, then
+// for green: brightness, its rounding, blue, red, their rounding.
+DATA ycck<>+0(SB)/4, $0xe972646
+DATA ycck<>+4(SB)/4, $0x4b23
+DATA ycck<>+8(SB)/4, $16384
+DATA ycck<>+12(SB)/4, $0x4000ea68
+DATA ycck<>+16(SB)/4, $0xd598
+DATA ycck<>+20(SB)/4, $0xf5984000
+DATA ycck<>+24(SB)/4, $0xca68
+DATA ycck<>+28(SB)/4, $16842752
+DATA ycck<>+32(SB)/4, $0x00ff00ff
+GLOBL ycck<>(SB), RODATA|NOPTR, $36
+
+// func lumaASM(dst, src *uint8, n int)
+TEXT ·lumaASM(SB), NOSPLIT, $0-24
+	MOVQ dst+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ n+16(FP), CX
+	VPBROADCASTD ycck<>+0(SB), Y8
+	VPBROADCASTD ycck<>+4(SB), Y9
+	VPBROADCASTD ycck<>+8(SB), Y10
+	VPBROADCASTD ycck<>+32(SB), Y11
+lumaloop:
+	VMOVDQU (SI), Y0
+	VMOVDQU 32(SI), Y1
+	VPSRLW $8, Y0, Y2
+	VPSRLW $8, Y1, Y3
+	VPAND Y11, Y0, Y0
+	VPAND Y11, Y1, Y1
+	VPMADDWD Y8, Y0, Y0
+	VPMADDWD Y8, Y1, Y1
+	VPMADDWD Y9, Y2, Y2
+	VPMADDWD Y9, Y3, Y3
+	VPADDD Y2, Y0, Y0
+	VPADDD Y3, Y1, Y1
+	VPADDD Y10, Y0, Y0
+	VPADDD Y10, Y1, Y1
+	VPSRAD $15, Y0, Y0
+	VPSRAD $15, Y1, Y1
+	VPACKSSDW Y1, Y0, Y0
+	VPERMQ $0xd8, Y0, Y0
+	VEXTRACTI128 $1, Y0, X1
+	VPACKUSWB X1, X0, X0
+	VMOVDQU X0, (DI)
+	ADDQ $64, SI
+	ADDQ $16, DI
+	SUBQ $16, CX
+	JG lumaloop
+	VZEROUPPER
+	RET
+
+// func chromaASM(cb, cr, a, b *uint8, n int)
+TEXT ·chromaASM(SB), NOSPLIT, $0-40
+	MOVQ cb+0(FP), DI
+	MOVQ cr+8(FP), DX
+	MOVQ a+16(FP), SI
+	MOVQ b+24(FP), BX
+	MOVQ n+32(FP), CX
+	VPBROADCASTD ycck<>+12(SB), Y8
+	VPBROADCASTD ycck<>+16(SB), Y9
+	VPBROADCASTD ycck<>+20(SB), Y10
+	VPBROADCASTD ycck<>+24(SB), Y11
+	VPBROADCASTD ycck<>+28(SB), Y12
+	VPBROADCASTD ycck<>+32(SB), Y13
+chromaloop:
+	VMOVDQU (SI), Y0
+	VMOVDQU 32(SI), Y1
+	VMOVDQU (BX), Y2
+	VMOVDQU 32(BX), Y3
+	VPSRLW $8, Y0, Y4
+	VPSRLW $8, Y1, Y5
+	VPSRLW $8, Y2, Y6
+	VPSRLW $8, Y3, Y7
+	VPAND Y13, Y0, Y0
+	VPAND Y13, Y1, Y1
+	VPAND Y13, Y2, Y2
+	VPAND Y13, Y3, Y3
+	VPADDW Y2, Y0, Y0
+	VPADDW Y3, Y1, Y1
+	VPADDW Y6, Y4, Y4
+	VPADDW Y7, Y5, Y5
+	VSHUFPS $0x88, Y1, Y0, Y2
+	VSHUFPS $0xdd, Y1, Y0, Y3
+	VPADDW Y3, Y2, Y0
+	VSHUFPS $0x88, Y5, Y4, Y2
+	VSHUFPS $0xdd, Y5, Y4, Y3
+	VPADDW Y3, Y2, Y1
+	VPMADDWD Y8, Y0, Y2
+	VPMADDWD Y9, Y1, Y3
+	VPMADDWD Y10, Y0, Y4
+	VPMADDWD Y11, Y1, Y5
+	VPADDD Y3, Y2, Y2
+	VPADDD Y5, Y4, Y4
+	VPADDD Y12, Y2, Y2
+	VPADDD Y12, Y4, Y4
+	VPSRAD $17, Y2, Y2
+	VPSRAD $17, Y4, Y4
+	// Both in the order 0 1 4 5, 2 3 6 7.
+	VPERMQ $0xd8, Y2, Y2
+	VPERMQ $0xd8, Y4, Y4
+	VEXTRACTI128 $1, Y2, X3
+	VEXTRACTI128 $1, Y4, X5
+	VPACKSSDW X3, X2, X2
+	VPACKSSDW X5, X4, X4
+	VPACKUSWB X4, X2, X2
+	VMOVQ X2, (DI)
+	VMOVHPS X2, (DX)
+	ADDQ $64, SI
+	ADDQ $64, BX
+	ADDQ $8, DI
+	ADDQ $8, DX
+	SUBQ $8, CX
+	JG chromaloop
+	VZEROUPPER
+	RET
+
+#define SHIFT(reg, shift) \
+	VPADDD Y14, reg, reg \
+	VPSRAD $shift, reg, reg
+
+// forward8 in jpegsave.go, from Y0 to Y7 to Y8, Y9, Y10, Y11, Y4, Y5, Y6, Y7.
+#define FORWARD(round, shift) \
+	VPBROADCASTD idctk<>+round(SB), Y14 \
+	VPADDD Y7, Y0, Y8 \
+	VPSUBD Y7, Y0, Y7 \
+	VPADDD Y6, Y1, Y9 \
+	VPSUBD Y6, Y1, Y6 \
+	VPADDD Y5, Y2, Y10 \
+	VPSUBD Y5, Y2, Y5 \
+	VPADDD Y4, Y3, Y11 \
+	VPSUBD Y4, Y3, Y4 \
+	VPADDD Y11, Y8, Y0 \
+	VPSUBD Y11, Y8, Y1 \
+	VPADDD Y10, Y9, Y2 \
+	VPSUBD Y10, Y9, Y3 \
+	VPADDD Y2, Y0, Y12 \
+	VPSUBD Y2, Y0, Y13 \
+	VPSLLD $13, Y12, Y12 \
+	VPSLLD $13, Y13, Y13 \
+	SHIFT(Y12, shift) \
+	SHIFT(Y13, shift) \
+	VPADDD Y3, Y1, Y8 \
+	MULK(0, Y8, Y8) \
+	MULK(8, Y1, Y1) \
+	VPADDD Y8, Y1, Y1 \
+	SHIFT(Y1, shift) \
+	MULK(4, Y3, Y3) \
+	VPSUBD Y3, Y8, Y3 \
+	SHIFT(Y3, shift) \
+	VPADDD Y7, Y4, Y8 \
+	VPADDD Y6, Y5, Y9 \
+	VPADDD Y6, Y4, Y10 \
+	VPADDD Y7, Y5, Y11 \
+	VPADDD Y11, Y10, Y0 \
+	MULK(12, Y0, Y0) \
+	MULK(16, Y8, Y8) \
+	MULK(20, Y9, Y9) \
+	MULK(24, Y10, Y10) \
+	MULK(28, Y11, Y11) \
+	VPADDD Y0, Y10, Y10 \
+	VPADDD Y0, Y11, Y11 \
+	MULK(32, Y4, Y4) \
+	VPADDD Y8, Y4, Y4 \
+	VPADDD Y10, Y4, Y4 \
+	SHIFT(Y4, shift) \
+	MULK(36, Y5, Y5) \
+	VPADDD Y9, Y5, Y5 \
+	VPADDD Y11, Y5, Y5 \
+	SHIFT(Y5, shift) \
+	MULK(40, Y6, Y6) \
+	VPADDD Y9, Y6, Y6 \
+	VPADDD Y10, Y6, Y6 \
+	SHIFT(Y6, shift) \
+	MULK(44, Y7, Y7) \
+	VPADDD Y8, Y7, Y7 \
+	VPADDD Y11, Y7, Y7 \
+	SHIFT(Y7, shift) \
+	VMOVDQA Y12, Y8 \
+	VMOVDQA Y7, Y9 \
+	VMOVDQA Y1, Y10 \
+	VMOVDQA Y6, Y11 \
+	VMOVDQA Y4, Y7 \
+	VMOVDQA Y13, Y4 \
+	VMOVDQA Y3, Y6
+
+#define CENTER(at, reg) \
+	VPMOVZXBD at, reg \
+	VPSUBD Y15, reg, reg
+
+#define SCALE(n, reg) \
+	VCVTDQ2PS reg, reg \
+	VMULPS (n*32)(R8), reg, reg \
+	VCVTPS2DQ reg, reg
+
+// func fdctASM(out *int16, src *uint8, stride int, factor *float32, tmp *int32, mask *uint64)
+TEXT ·fdctASM(SB), NOSPLIT, $0-48
+	MOVQ out+0(FP), DI
+	MOVQ src+8(FP), SI
+	MOVQ stride+16(FP), DX
+	MOVQ factor+24(FP), R8
+	MOVQ mask+40(FP), R9
+	LEAQ (DX)(DX*2), CX
+	LEAQ (SI)(DX*4), BX
+	VPBROADCASTD idctk<>+60(SB), Y15
+	CENTER((SI), Y0)
+	CENTER((SI)(DX*1), Y1)
+	CENTER((SI)(DX*2), Y2)
+	CENTER((SI)(CX*1), Y3)
+	CENTER((BX), Y4)
+	CENTER((BX)(DX*1), Y5)
+	CENTER((BX)(DX*2), Y6)
+	CENTER((BX)(CX*1), Y7)
+	FORWARD(48, 11)
+	TURN
+	FORWARD(56, 15)
+	SCALE(0, Y8)
+	SCALE(1, Y9)
+	SCALE(2, Y10)
+	SCALE(3, Y11)
+	SCALE(4, Y4)
+	SCALE(5, Y5)
+	SCALE(6, Y6)
+	SCALE(7, Y7)
+	VPACKSSDW Y9, Y8, Y8
+	VPACKSSDW Y11, Y10, Y10
+	VPACKSSDW Y5, Y4, Y4
+	VPACKSSDW Y7, Y6, Y6
+	VPERMQ $0xd8, Y8, Y8
+	VPERMQ $0xd8, Y10, Y10
+	VPERMQ $0xd8, Y4, Y4
+	VPERMQ $0xd8, Y6, Y6
+	VMOVDQU Y8, (DI)
+	VMOVDQU Y10, 32(DI)
+	VMOVDQU Y4, 64(DI)
+	VMOVDQU Y6, 96(DI)
+	VPACKSSWB Y10, Y8, Y8
+	VPACKSSWB Y6, Y4, Y4
+	VPERMQ $0xd8, Y8, Y8
+	VPERMQ $0xd8, Y4, Y4
+	VPXOR Y0, Y0, Y0
+	VPCMPEQB Y0, Y8, Y8
+	VPCMPEQB Y0, Y4, Y4
+	VPMOVMSKB Y8, AX
+	VPMOVMSKB Y4, BX
+	SHLQ $32, BX
+	ORQ BX, AX
+	NOTQ AX
+	MOVQ AX, (R9)
+	VZEROUPPER
+	RET
+
+DATA idct4k<>+0(SB)/4, $2676
+DATA idct4k<>+4(SB)/4, $1108
+DATA idct4k<>+8(SB)/4, $256
+DATA idct4k<>+12(SB)/4, $8421376
+GLOBL idct4k<>(SB), RODATA|NOPTR, $16
+
+// One direction of idct4 in jpeg.go, from X0 to X3 to X4, X5, X6, X7.
+#define HALF(round, shift) \
+	VPBROADCASTD idct4k<>+round(SB), X10 \
+	VPADDD X2, X0, X4 \
+	VPSUBD X2, X0, X5 \
+	VPSLLD $11, X4, X4 \
+	VPSLLD $11, X5, X5 \
+	VPADDD X10, X4, X4 \
+	VPADDD X10, X5, X5 \
+	VPMULLD X8, X1, X6 \
+	VPMULLD X9, X3, X7 \
+	VPADDD X7, X6, X6 \
+	VPMULLD X9, X1, X1 \
+	VPMULLD X8, X3, X3 \
+	VPSUBD X3, X1, X1 \
+	VPSUBD X6, X4, X7 \
+	VPADDD X6, X4, X4 \
+	VPSUBD X1, X5, X6 \
+	VPADDD X1, X5, X5 \
+	VPSRAD $shift, X4, X4 \
+	VPSRAD $shift, X5, X5 \
+	VPSRAD $shift, X6, X6 \
+	VPSRAD $shift, X7, X7
+
+// Turns rows into columns, from X4 to X7 to X0 to X3.
+#define TURN4 \
+	VPUNPCKLDQ X5, X4, X0 \
+	VPUNPCKHDQ X5, X4, X2 \
+	VPUNPCKLDQ X7, X6, X1 \
+	VPUNPCKHDQ X7, X6, X3 \
+	VPUNPCKHQDQ X3, X2, X10 \
+	VPUNPCKLQDQ X3, X2, X2 \
+	VMOVDQA X10, X3 \
+	VPUNPCKHQDQ X1, X0, X10 \
+	VPUNPCKLQDQ X1, X0, X0 \
+	VMOVDQA X10, X1
+
+// func idct4ASM(dst *uint8, stride int, coef *int16, quant *int32)
+TEXT ·idct4ASM(SB), NOSPLIT, $0-32
+	MOVQ dst+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ coef+16(FP), SI
+	MOVQ quant+24(FP), BX
+	VPBROADCASTD idct4k<>+0(SB), X8
+	VPBROADCASTD idct4k<>+4(SB), X9
+	VPMOVSXWD (SI), X0
+	VPMOVSXWD 16(SI), X1
+	VPMOVSXWD 32(SI), X2
+	VPMOVSXWD 48(SI), X3
+	VPMULLD (BX), X0, X0
+	VPMULLD 32(BX), X1, X1
+	VPMULLD 64(BX), X2, X2
+	VPMULLD 96(BX), X3, X3
+	HALF(8, 9)
+	TURN4
+	HALF(12, 16)
+	TURN4
+	VPACKSSDW X1, X0, X0
+	VPACKSSDW X3, X2, X2
+	VPACKUSWB X2, X0, X0
+	LEAQ (DI)(DX*2), R8
+	VMOVD X0, (DI)
+	VPEXTRD $1, X0, (DI)(DX*1)
+	VPEXTRD $2, X0, (R8)
+	VPEXTRD $3, X0, (R8)(DX*1)
 	RET

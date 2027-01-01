@@ -262,7 +262,12 @@ func main() {
 			{"nimblepix", func() image.Image { return ours(clear) }, wantClear},
 		}},
 		{"Save the small photo", []job{
-			{"nimblepix (Go's own)", func() image.Image { oursSave(small); return nil }, nil},
+			{"Go's own", func() image.Image {
+				n := small.(*image.NRGBA)
+				standardSave(&image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect})
+				return nil
+			}, nil},
+			{"nimblepix", func() image.Image { oursSave(small); return nil }, nil},
 			{"jpegn, from RGBA", func() image.Image { jpegnSave(small); return nil }, nil},
 			{"jpegn, from arez's result", func() image.Image { jpegnSave(smallYCbCr); return nil }, nil},
 		}},

@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"image"
 	"io"
+	"os"
 	"runtime"
 	"sync"
 )
@@ -22,6 +23,8 @@ type jpegData struct {
 	err error
 	// idle counts the reads in a row that brought nothing.
 	idle int
+	// size is a guess at the size of the file, or 0.
+	size int
 }
 
 // Read serves as the rest of the file, after buf.
@@ -35,8 +38,8 @@ func (d *jpegData) Read(p []byte) (int, error) {
 // decodeAny reads an image of any format. turned tells that the picture will
 // be turned on its side afterwards.
 func decodeAny(r io.Reader, cfg *decodeConfig, turned bool) (image.Image, error) {
-	d := &jpegData{r: r}
-	img := decodeBaseline(d, func(w, h int) int {
+	d := &jpegData{r: r, size: cfg.fileSize}
+	img := decodeBaseline(d, func(w, h int) (int, bool) {
 		if turned {
 			w, h = h, w
 		}
@@ -49,17 +52,33 @@ func decodeAny(r io.Reader, cfg *decodeConfig, turned bool) (image.Image, error)
 	return img, err
 }
 
-// blockSize chooses how many pixels wide to make the blocks of 8 of a JPEG
-// that is w by h pixels.
-func (c *decodeConfig) blockSize(w, h int) int {
-	if c.forW <= 0 && c.forH <= 0 {
-		return 8
+// sizeOf guesses how much there is to read, to set aside the right amount of
+// memory at once. It returns 0 if it cannot tell.
+func sizeOf(r io.Reader) int {
+	n := int64(0)
+	switch r := r.(type) {
+	case interface{ Len() int }: // bytes.Reader, bytes.Buffer and others
+		n = int64(r.Len())
+	case *os.File:
+		if info, err := r.Stat(); err == nil && info.Mode().IsRegular() {
+			n = info.Size()
+		}
 	}
-	size := 1
+	return int(min(max(n, 0), 64<<20))
+}
+
+// blockSize chooses how many pixels wide to make the blocks of 8 of a JPEG
+// that is w by h pixels. colour tells that half of that would be hardly enough
+// for the colour.
+func (c *decodeConfig) blockSize(w, h int) (size int, colour bool) {
+	if c.forW <= 0 && c.forH <= 0 {
+		return 8, false
+	}
+	size = 1
 	for size < 8 && (w*size/8 < 2*c.forW || h*size/8 < 2*c.forH) {
 		size *= 2
 	}
-	return size
+	return size, w*size/8 < 5*c.forW/2 || h*size/8 < 5*c.forH/2
 }
 
 // need tries to have at least n bytes in buf.
@@ -110,6 +129,9 @@ var unzig = [64]uint8{
 func readJPEGHeader(d *jpegData) *jpegHeader {
 	if !d.need(3) || string(d.buf[:3]) != "\xff\xd8\xff" {
 		return nil
+	}
+	if n := d.size + 4097; d.size > 0 && n > cap(d.buf) { // need wants space at the end
+		d.buf = append(make([]byte, 0, n), d.buf...)
 	}
 	h := &jpegHeader{}
 	at := 2
@@ -401,8 +423,9 @@ type band struct {
 
 // decodeBaseline reads the file in d. reduce is given the size of the picture
 // and returns how many pixels wide each block of 8 should become: 8, 4, 2 or
-// 1. It returns nil if the standard library should take over.
-func decodeBaseline(d *jpegData, reduce func(w, h int) int) image.Image {
+// 1, and whether colour stored at half the size is worth twice as many. It
+// returns nil if the standard library should take over.
+func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) image.Image {
 	h := readJPEGHeader(d)
 	if h == nil {
 		return nil
@@ -431,11 +454,10 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) int) image.Image {
 		return nil
 	}
 
-	size := reduce(h.w, h.h)
-	// sizes is the width of the blocks of each component. Colour is usually
-	// stored at half the size, so a reduced picture can have it in full.
+	size, colour := reduce(h.w, h.h)
+	// sizes is the width of the blocks of each component.
 	sizes := [3]int{size, size, size}
-	if size < 8 && ratio == image.YCbCrSubsampleRatio420 {
+	if colour && size < 8 && ratio == image.YCbCrSubsampleRatio420 {
 		sizes[1], sizes[2] = 2*size, 2*size
 		ratio = image.YCbCrSubsampleRatio444
 	}
@@ -659,11 +681,19 @@ func paintBlocks(dst []byte, stride, size int, coef []int16, dense []bool, quant
 		case !more || size == 1:
 			// Only an average: one flat square.
 			v := uint8(min(max((int32(c[0])*quant[0]+4)>>3+128, 0), 255))
-			for y := range size {
-				row := out[y*stride:][:size]
-				for x := range row {
-					row[x] = v
+			switch size {
+			case 8:
+				for y := range 8 {
+					binary.LittleEndian.PutUint64(out[y*stride:], uint64(v)*0x0101010101010101)
 				}
+			case 4:
+				for y := range 4 {
+					binary.LittleEndian.PutUint32(out[y*stride:], uint32(v)*0x01010101)
+				}
+			case 2:
+				out[0], out[1], out[stride], out[stride+1] = v, v, v, v
+			default:
+				out[0] = v
 			}
 		case size == 8:
 			if useSIMD {
@@ -672,7 +702,11 @@ func paintBlocks(dst []byte, stride, size int, coef []int16, dense []bool, quant
 				idct8(out, stride, c, quant, &tmp)
 			}
 		case size == 4:
-			idct4(out, stride, c, quant)
+			if useSIMD {
+				idct4ASM(&out[0], stride, &c[0], &quant[0])
+			} else {
+				idct4(out, stride, c, quant)
+			}
 		default:
 			idct2(out, stride, c, quant)
 		}

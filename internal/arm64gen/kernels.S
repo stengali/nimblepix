@@ -343,3 +343,303 @@
 	add	x0, x0, x1
 	subs	x12, x12, #1
 	b.ne	2b
+
+//FUNC lumaASM dst src n
+	mov	w8, #9798
+	mov	w9, #19235
+	mov	w10, #3735
+	mov	v7.h[0], w8
+	mov	v7.h[1], w9
+	mov	v7.h[2], w10
+1:	ld4	{v0.16b, v1.16b, v2.16b, v3.16b}, [x1], #64
+	uxtl	v4.8h, v0.8b
+	uxtl	v5.8h, v1.8b
+	uxtl	v6.8h, v2.8b
+	uxtl2	v0.8h, v0.16b
+	uxtl2	v1.8h, v1.16b
+	uxtl2	v2.8h, v2.16b
+	smull	v16.4s, v4.4h, v7.h[0]
+	smull2	v17.4s, v4.8h, v7.h[0]
+	smull	v18.4s, v0.4h, v7.h[0]
+	smull2	v19.4s, v0.8h, v7.h[0]
+	smlal	v16.4s, v5.4h, v7.h[1]
+	smlal2	v17.4s, v5.8h, v7.h[1]
+	smlal	v18.4s, v1.4h, v7.h[1]
+	smlal2	v19.4s, v1.8h, v7.h[1]
+	smlal	v16.4s, v6.4h, v7.h[2]
+	smlal2	v17.4s, v6.8h, v7.h[2]
+	smlal	v18.4s, v2.4h, v7.h[2]
+	smlal2	v19.4s, v2.8h, v7.h[2]
+	rshrn	v16.4h, v16.4s, #15
+	rshrn2	v16.8h, v17.4s, #15
+	rshrn	v18.4h, v18.4s, #15
+	rshrn2	v18.8h, v19.4s, #15
+	xtn	v16.8b, v16.8h
+	xtn2	v16.16b, v18.8h
+	str	q16, [x0], #16
+	subs	x2, x2, #16
+	b.gt	1b
+
+//FUNC chromaASM cb cr a b n
+	mov	w8, #-5528
+	mov	w9, #-10856
+	mov	w10, #16384
+	mov	w11, #-13720
+	mov	w12, #-2664
+	mov	v7.h[0], w8
+	mov	v7.h[1], w9
+	mov	v7.h[2], w10
+	mov	v7.h[3], w11
+	mov	v7.h[4], w12
+	movz	w8, #0x101, lsl #16
+	dup	v31.4s, w8
+1:	ld4	{v0.16b, v1.16b, v2.16b, v3.16b}, [x2], #64
+	ld4	{v16.16b, v17.16b, v18.16b, v19.16b}, [x3], #64
+	uaddlp	v0.8h, v0.16b
+	uaddlp	v1.8h, v1.16b
+	uaddlp	v2.8h, v2.16b
+	uadalp	v0.8h, v16.16b
+	uadalp	v1.8h, v17.16b
+	uadalp	v2.8h, v18.16b
+	mov	v20.16b, v31.16b
+	mov	v21.16b, v31.16b
+	mov	v22.16b, v31.16b
+	mov	v23.16b, v31.16b
+	smlal	v20.4s, v0.4h, v7.h[0]
+	smlal2	v21.4s, v0.8h, v7.h[0]
+	smlal	v20.4s, v1.4h, v7.h[1]
+	smlal2	v21.4s, v1.8h, v7.h[1]
+	smlal	v20.4s, v2.4h, v7.h[2]
+	smlal2	v21.4s, v2.8h, v7.h[2]
+	smlal	v22.4s, v0.4h, v7.h[2]
+	smlal2	v23.4s, v0.8h, v7.h[2]
+	smlal	v22.4s, v1.4h, v7.h[3]
+	smlal2	v23.4s, v1.8h, v7.h[3]
+	smlal	v22.4s, v2.4h, v7.h[4]
+	smlal2	v23.4s, v2.8h, v7.h[4]
+	sshr	v20.4s, v20.4s, #17
+	sshr	v21.4s, v21.4s, #17
+	sshr	v22.4s, v22.4s, #17
+	sshr	v23.4s, v23.4s, #17
+	sqxtn	v20.4h, v20.4s
+	sqxtn2	v20.8h, v21.4s
+	sqxtn	v22.4h, v22.4s
+	sqxtn2	v22.8h, v23.4s
+	sqxtun	v20.8b, v20.8h
+	sqxtun	v22.8b, v22.8h
+	str	d20, [x0], #8
+	str	d22, [x1], #8
+	subs	x4, x4, #8
+	b.gt	1b
+
+//FUNC fdctASM out src stride factor tmp mask
+// forward reads v0 to v7, 4 transforms side by side, and leaves the results in
+// v16 to v23. The constants are in v24 to v26.
+	.macro	forward
+	add	v16.4s, v0.4s, v7.4s
+	sub	v7.4s, v0.4s, v7.4s
+	add	v17.4s, v1.4s, v6.4s
+	sub	v6.4s, v1.4s, v6.4s
+	add	v18.4s, v2.4s, v5.4s
+	sub	v5.4s, v2.4s, v5.4s
+	add	v19.4s, v3.4s, v4.4s
+	sub	v4.4s, v3.4s, v4.4s
+	add	v0.4s, v16.4s, v19.4s
+	sub	v1.4s, v16.4s, v19.4s
+	add	v2.4s, v17.4s, v18.4s
+	sub	v3.4s, v17.4s, v18.4s
+	add	v16.4s, v0.4s, v2.4s
+	sub	v20.4s, v0.4s, v2.4s
+	shl	v16.4s, v16.4s, #13
+	shl	v20.4s, v20.4s, #13
+	add	v18.4s, v3.4s, v1.4s
+	mul	v18.4s, v18.4s, v24.s[0]
+	mov	v22.16b, v18.16b
+	mla	v18.4s, v1.4s, v24.s[2]
+	mls	v22.4s, v3.4s, v24.s[1]
+	add	v0.4s, v4.4s, v7.4s
+	add	v1.4s, v5.4s, v6.4s
+	add	v2.4s, v4.4s, v6.4s
+	add	v3.4s, v5.4s, v7.4s
+	add	v17.4s, v2.4s, v3.4s
+	mul	v17.4s, v17.4s, v24.s[3]
+	mov	v19.16b, v17.16b
+	mls	v17.4s, v2.4s, v25.s[2]
+	mls	v19.4s, v3.4s, v25.s[3]
+	mul	v0.4s, v0.4s, v25.s[0]
+	mul	v1.4s, v1.4s, v25.s[1]
+	sub	v2.4s, v17.4s, v0.4s
+	sub	v3.4s, v19.4s, v1.4s
+	sub	v21.4s, v17.4s, v1.4s
+	sub	v0.4s, v19.4s, v0.4s
+	mla	v2.4s, v4.4s, v26.s[0]
+	mla	v3.4s, v5.4s, v26.s[1]
+	mla	v21.4s, v6.4s, v26.s[2]
+	mla	v0.4s, v7.4s, v26.s[3]
+	mov	v23.16b, v2.16b
+	mov	v19.16b, v21.16b
+	mov	v21.16b, v3.16b
+	mov	v17.16b, v0.16b
+	.endm
+	.macro	turn4 a b c d w x y z
+	trn1	v29.4s, \a\().4s, \b\().4s
+	trn2	v30.4s, \a\().4s, \b\().4s
+	trn1	v31.4s, \c\().4s, \d\().4s
+	trn2	\z\().4s, \c\().4s, \d\().4s
+	trn1	\w\().2d, v29.2d, v31.2d
+	trn2	\y\().2d, v29.2d, v31.2d
+	trn1	\x\().2d, v30.2d, \z\().2d
+	trn2	\z\().2d, v30.2d, \z\().2d
+	.endm
+	.macro	const reg v0 v1 v2 v3
+	mov	w8, #\v0
+	mov	w9, #\v1
+	mov	w10, #\v2
+	mov	w11, #\v3
+	mov	\reg\().s[0], w8
+	mov	\reg\().s[1], w9
+	mov	\reg\().s[2], w10
+	mov	\reg\().s[3], w11
+	.endm
+	const	v24 4433 15137 6270 9633
+	const	v25 7373 20995 16069 3196
+	const	v26 2446 16819 25172 12299
+	movi	v27.8h, #128
+	// Columns, 4 at a time, as in idctASM.
+	mov	x12, #2
+	mov	x13, x4
+1:	mov	x8, x1
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7
+	ldr	s\r, [x8]
+	add	x8, x8, x2
+	uxtl	v\r\().8h, v\r\().8b
+	ssubl	v\r\().4s, v\r\().4h, v27.4h
+	.endr
+	forward
+	.irp	r, 16, 17, 18, 19, 20, 21, 22, 23
+	srshr	v\r\().4s, v\r\().4s, #11
+	.endr
+	turn4	v16 v17 v18 v19 v0 v1 v2 v3
+	turn4	v20 v21 v22 v23 v4 v5 v6 v7
+	stp	q0, q1, [x13]
+	stp	q2, q3, [x13, #32]
+	stp	q4, q5, [x13, #128]
+	stp	q6, q7, [x13, #160]
+	add	x13, x13, #64
+	add	x1, x1, #4
+	subs	x12, x12, #1
+	b.ne	1b
+	// Rows, 4 at a time.
+	mov	x12, #2
+	mov	x13, x0
+2:	ldp	q0, q1, [x4]
+	ldp	q2, q3, [x4, #32]
+	ldp	q4, q5, [x4, #64]
+	ldp	q6, q7, [x4, #96]
+	add	x4, x4, #128
+	forward
+	.irp	r, 16, 17, 18, 19, 20, 21, 22, 23
+	srshr	v\r\().4s, v\r\().4s, #15
+	.endr
+	mov	x8, x3
+	mov	x9, x13
+	.irp	r, 16, 17, 18, 19, 20, 21, 22, 23
+	ldr	q0, [x8], #32
+	scvtf	v\r\().4s, v\r\().4s
+	fmul	v\r\().4s, v\r\().4s, v0.4s
+	fcvtns	v\r\().4s, v\r\().4s
+	sqxtn	v\r\().4h, v\r\().4s
+	str	d\r, [x9], #16
+	.endr
+	add	x3, x3, #16
+	add	x13, x13, #8
+	subs	x12, x12, #1
+	b.ne	2b
+	// One bit for each number that is not 0.
+	ldp	q0, q1, [x0]
+	ldp	q2, q3, [x0, #32]
+	ldp	q4, q5, [x0, #64]
+	ldp	q6, q7, [x0, #96]
+	.irp	r, 0, 1, 2, 3, 4, 5, 6, 7
+	cmtst	v\r\().8h, v\r\().8h, v\r\().8h
+	.endr
+	uzp1	v0.16b, v0.16b, v1.16b
+	uzp1	v2.16b, v2.16b, v3.16b
+	uzp1	v4.16b, v4.16b, v5.16b
+	uzp1	v6.16b, v6.16b, v7.16b
+	movz	x8, #0x0201
+	movk	x8, #0x0804, lsl #16
+	movk	x8, #0x2010, lsl #32
+	movk	x8, #0x8040, lsl #48
+	dup	v16.2d, x8
+	and	v0.16b, v0.16b, v16.16b
+	and	v2.16b, v2.16b, v16.16b
+	and	v4.16b, v4.16b, v16.16b
+	and	v6.16b, v6.16b, v16.16b
+	addp	v0.16b, v0.16b, v2.16b
+	addp	v4.16b, v4.16b, v6.16b
+	addp	v0.16b, v0.16b, v4.16b
+	addp	v0.16b, v0.16b, v0.16b
+	str	d0, [x5]
+
+//FUNC idct4ASM dst stride coef quant
+	.macro	half
+	add	v4.4s, v0.4s, v2.4s
+	sub	v5.4s, v0.4s, v2.4s
+	shl	v4.4s, v4.4s, #11
+	shl	v5.4s, v5.4s, #11
+	mul	v6.4s, v1.4s, v24.s[0]
+	mla	v6.4s, v3.4s, v24.s[1]
+	mul	v7.4s, v1.4s, v24.s[1]
+	mls	v7.4s, v3.4s, v24.s[0]
+	add	v16.4s, v4.4s, v6.4s
+	sub	v19.4s, v4.4s, v6.4s
+	add	v17.4s, v5.4s, v7.4s
+	sub	v18.4s, v5.4s, v7.4s
+	.endm
+	.macro	turn4 a b c d w x y z
+	trn1	v29.4s, \a\().4s, \b\().4s
+	trn2	v30.4s, \a\().4s, \b\().4s
+	trn1	v31.4s, \c\().4s, \d\().4s
+	trn2	\z\().4s, \c\().4s, \d\().4s
+	trn1	\w\().2d, v29.2d, v31.2d
+	trn2	\y\().2d, v29.2d, v31.2d
+	trn1	\x\().2d, v30.2d, \z\().2d
+	trn2	\z\().2d, v30.2d, \z\().2d
+	.endm
+	mov	w8, #2676
+	mov	w9, #1108
+	mov	v24.s[0], w8
+	mov	v24.s[1], w9
+	movi	v25.4s, #1, lsl #8
+	mov	w8, #0x8000
+	movk	w8, #0x80, lsl #16
+	dup	v26.4s, w8
+	.irp	r, 0, 1, 2, 3
+	ldr	d\r, [x2], #16
+	ldr	q16, [x3], #32
+	sxtl	v\r\().4s, v\r\().4h
+	mul	v\r\().4s, v\r\().4s, v16.4s
+	.endr
+	half
+	.irp	r, 16, 17, 18, 19
+	add	v\r\().4s, v\r\().4s, v25.4s
+	sshr	v\r\().4s, v\r\().4s, #9
+	.endr
+	turn4	v16 v17 v18 v19 v0 v1 v2 v3
+	half
+	.irp	r, 16, 17, 18, 19
+	add	v\r\().4s, v\r\().4s, v26.4s
+	sshr	v\r\().4s, v\r\().4s, #16
+	.endr
+	turn4	v16 v17 v18 v19 v0 v1 v2 v3
+	sqxtn	v0.4h, v0.4s
+	sqxtn2	v0.8h, v1.4s
+	sqxtn	v2.4h, v2.4s
+	sqxtn2	v2.8h, v3.4s
+	sqxtun	v0.8b, v0.8h
+	sqxtun2	v0.16b, v2.8h
+	st1	{v0.s}[0], [x0], x1
+	st1	{v0.s}[1], [x0], x1
+	st1	{v0.s}[2], [x0], x1
+	st1	{v0.s}[3], [x0]

@@ -25,3 +25,15 @@ func horizFASM(dst, acc *float32, starts *int32, w *float32, pairs, n int)
 
 //go:noescape
 func idctASM(dst *uint8, stride int, coef *int16, quant, tmp *int32)
+
+//go:noescape
+func lumaASM(dst, src *uint8, n int)
+
+//go:noescape
+func chromaASM(cb, cr, a, b *uint8, n int)
+
+//go:noescape
+func fdctASM(out *int16, src *uint8, stride int, factor *float32, tmp *int32, mask *uint64)
+
+//go:noescape
+func idct4ASM(dst *uint8, stride int, coef *int16, quant *int32)

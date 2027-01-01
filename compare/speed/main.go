@@ -130,8 +130,13 @@ func main() {
 		{"open, shrink and save a JPEG", func(l library) {
 			m, err := l.open(file)
 			check(err)
-			// Everyone saves with Go's encoder and the layout it likes best.
+			// nimblepix saves with its own writer. The others get Go's, which the
+			// imaging libraries use too, and the layout that it likes best.
 			small := l.shrink(m, w, h)
+			if l.name == "nimblepix" {
+				check(nimblepix.Encode(&bytes.Buffer{}, small, nimblepix.JPEG, nimblepix.JPEGQuality(85)))
+				return
+			}
 			if n, ok := small.(*image.NRGBA); ok {
 				small = &image.RGBA{Pix: n.Pix, Stride: n.Stride, Rect: n.Rect}
 			}
