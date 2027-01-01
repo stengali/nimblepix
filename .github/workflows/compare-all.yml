@@ -1,0 +1,30 @@
+name: compare all
+on:
+  workflow_dispatch:
+  push:
+    branches: [compare-all]
+permissions:
+  contents: read
+jobs:
+  compare:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: compare/all
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install vips pkg-config >/dev/null 2>&1; else sudo apt-get update -q >/dev/null; sudo apt-get install -yq libvips-dev >/dev/null 2>&1; fi
+          python3 -m venv /tmp/v && /tmp/v/bin/pip -q install pillow && /tmp/v/bin/python photos.py photos
+          vips --version || pkg-config --modversion vips
+          go version
+      - run: sh run.sh photos 800 600
+      - run: sh run.sh photos 200 200
