@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/gen2brain/vpx/webp"
 	"golang.org/x/image/bmp"
 	"golang.org/x/image/tiff"
 )
@@ -22,14 +23,15 @@ import (
 type Format int
 
 // The formats that Encode and Save can write. Decode and Open read them too, as
-// well as WebP (the first picture if it is animated) and any other format registered with the
-// standard image package.
+// well as any other format registered with the standard image package. They give
+// the first picture of an animated WebP file.
 const (
 	JPEG Format = iota
 	PNG
 	GIF
 	TIFF
 	BMP
+	WebP
 )
 
 // ErrUnsupportedFormat means that the file format or extension is unknown.
@@ -39,7 +41,7 @@ var ErrUnsupportedFormat = errors.New("nimblepix: unsupported image format")
 var ErrTooLarge = errors.New("nimblepix: image is too large")
 
 func (f Format) String() string {
-	names := [...]string{"JPEG", "PNG", "GIF", "TIFF", "BMP"}
+	names := [...]string{"JPEG", "PNG", "GIF", "TIFF", "BMP", "WebP"}
 	if f < 0 || int(f) >= len(names) {
 		return ""
 	}
@@ -60,6 +62,8 @@ func FormatFromExtension(ext string) (Format, error) {
 		return TIFF, nil
 	case "bmp":
 		return BMP, nil
+	case "webp":
+		return WebP, nil
 	}
 	return -1, ErrUnsupportedFormat
 }
@@ -225,6 +229,7 @@ func exifOrientation(b []byte) int {
 
 type encodeConfig struct {
 	jpegQuality int
+	webp        webp.EncodeOptions
 	gif         gif.Options
 	png         png.CompressionLevel
 }
@@ -236,6 +241,19 @@ type EncodeOption func(*encodeConfig)
 // set.
 func JPEGQuality(quality int) EncodeOption {
 	return func(c *encodeConfig) { c.jpegQuality = quality }
+}
+
+// WebPQuality sets the quality of WebP files, from 1 to 100. It is 75 unless
+// set. The numbers don't mean the same as those of JPEGQuality.
+func WebPQuality(quality int) EncodeOption {
+	return func(c *encodeConfig) { c.webp.Quality = min(max(quality, 1), 100) }
+}
+
+// WebPLossless writes WebP files that keep every pixel exactly. They are
+// larger than lossy ones, but often smaller than PNG files. It is off unless
+// set.
+func WebPLossless(enabled bool) EncodeOption {
+	return func(c *encodeConfig) { c.webp.Lossless = enabled }
 }
 
 // GIFNumColors sets how many colours GIF files use, from 1 to 256. It is 256
@@ -261,7 +279,7 @@ func PNGCompressionLevel(level png.CompressionLevel) EncodeOption {
 
 // Encode writes img to w in the given format.
 func Encode(w io.Writer, img image.Image, format Format, opts ...EncodeOption) error {
-	cfg := encodeConfig{jpegQuality: 95, gif: gif.Options{NumColors: 256}}
+	cfg := encodeConfig{jpegQuality: 95, gif: gif.Options{NumColors: 256}, webp: webp.EncodeOptions{Quality: webp.DefaultQuality, Method: webp.DefaultMethod}}
 	for _, opt := range opts {
 		opt(&cfg)
 	}
@@ -277,6 +295,8 @@ func Encode(w io.Writer, img image.Image, format Format, opts ...EncodeOption) e
 		return tiff.Encode(w, img, &tiff.Options{Compression: tiff.Deflate, Predictor: true})
 	case BMP:
 		return bmp.Encode(w, img)
+	case WebP:
+		return encodeWebP(w, img, cfg.webp)
 	}
 	return ErrUnsupportedFormat
 }

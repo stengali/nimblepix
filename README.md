@@ -1,8 +1,8 @@
 # nimblepix
 
 Fast image resizing for Go. Opens pictures (JPEG, PNG, WebP, GIF, TIFF and BMP),
-makes thumbnails, crops, rotates, blurs and saves. No cgo and nothing else to
-install.
+makes thumbnails, crops, rotates, blurs and saves in the same formats. It is all
+Go, so there is no cgo and no C library to install.
 
 ![test](https://github.com/stengali/nimblepix/actions/workflows/test.yml/badge.svg)
 
@@ -82,7 +82,8 @@ What is different:
 - Pictures look the same but are not identical byte for byte. The tests in `compare` check how close they are.
 - JPEG colours can differ by one or two steps of 255 from Go's own reader, which rounds differently.
 - Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
-- WebP files open too, with the right colours (Go's own WebP reader makes lossy ones look washed out). Animated ones give their first picture, and `WebPFrames` gives all of them. Saving as WebP is not possible.
+- WebP files open too, with the right colours (Go's own WebP reader makes lossy ones look washed out). Animated ones give their first picture, and `WebPFrames` gives all of them.
+- Saving as WebP is new: give the file a name that ends in `.webp`. `WebPQuality` sets the quality, and `WebPLossless` keeps every pixel exactly. Animations can't be saved.
 - `MaxPixels` is new. It refuses files that claim to hold a gigantic picture. Use it for files from strangers.
 - `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves time and memory.
 - `AutoOrientation` also finds the tag when other metadata comes first.
@@ -133,3 +134,7 @@ Good to know:
 
 The functions and their behaviour follow disintegration/imaging by Grigory
 Dryapak (MIT licence). The code was written anew. MIT licence.
+
+WebP files are written by [gen2brain/vpx](https://github.com/gen2brain/vpx), a
+Go version of Google's libwebp (BSD licence). If you ship a program that uses
+nimblepix, include its licence texts too.

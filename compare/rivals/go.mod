@@ -8,6 +8,9 @@ require (
 	github.com/stengali/nimblepix v0.0.0
 )
 
-require golang.org/x/image v0.49.0 // indirect
+require (
+	github.com/gen2brain/vpx v0.4.1 // indirect
+	golang.org/x/image v0.49.0 // indirect
+)
 
 replace github.com/stengali/nimblepix => ../../

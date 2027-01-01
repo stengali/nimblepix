@@ -114,7 +114,7 @@ func TestPanicReachesCaller(t *testing.T) {
 
 // FuzzDecode feeds damaged files through decoding and the main operations.
 func FuzzDecode(f *testing.F) {
-	for _, format := range []Format{JPEG, PNG, GIF, TIFF, BMP} {
+	for _, format := range []Format{JPEG, PNG, GIF, TIFF, BMP, WebP} {
 		for _, name := range []string{"alpha", "gray"} {
 			var b bytes.Buffer
 			if err := Encode(&b, samples(23, 17)[name], format); err != nil {
