@@ -1,7 +1,8 @@
 # nimblepix
 
-Fast image resizing for Go. Opens photos, makes thumbnails, crops, rotates,
-blurs and saves. No cgo and nothing else to install.
+Fast image resizing for Go. Opens pictures (JPEG, PNG, WebP, GIF, TIFF and BMP),
+makes thumbnails, crops, rotates, blurs and saves. No cgo and nothing else to
+install.
 
 ![test](https://github.com/stengali/nimblepix/actions/workflows/test.yml/badge.svg)
 
@@ -49,6 +50,22 @@ There is also a ready-made command:
 go run github.com/stengali/nimblepix/example/thumbnail@latest photo.jpg small.jpg
 ```
 
+## Pictures for AI models
+
+Claude and OpenAI charge for pictures by size. Say how many tokens one may
+cost, and `FitForAI` shrinks it to the largest size that stays within that:
+
+```go
+small := nimblepix.FitForAI(screenshot, nimblepix.ClaudeHighRes, 1200, nimblepix.Lanczos)
+```
+
+A 1920 by 1080 screenshot costs 2,691 tokens on Claude 4.7 and later. This makes
+it 1288 by 724, for 1,196 tokens. Small text may become hard to read, so try it
+on your own pictures. The sizes follow the published rules of
+[Anthropic](https://platform.claude.com/docs/en/build-with-claude/vision) and
+[OpenAI](https://developers.openai.com/api/docs/guides/images-vision) as of
+January 2027. You can fill in an `AIModel` for other rules.
+
 ## Switching from disintegration/imaging
 
 nimblepix has the same functions as
@@ -65,6 +82,7 @@ What is different:
 - Pictures look the same but are not identical byte for byte. The tests in `compare` check how close they are.
 - JPEG colours can differ by one or two steps of 255 from Go's own reader, which rounds differently.
 - Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
+- WebP files open too, with the right colours (Go's own WebP reader makes lossy ones look washed out), but not animated ones. Saving as WebP is not possible.
 - `MaxPixels` is new. It refuses files that claim to hold a gigantic picture. Use it for files from strangers.
 - `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves time and memory.
 - `AutoOrientation` also finds the tag when other metadata comes first.

@@ -63,6 +63,15 @@ func rowReader(img image.Image) func(dst []byte, x0, x1, y int) {
 				d[0], d[1], d[2], d[3] = r, g, bl, 255
 			}
 		}
+	case *image.NYCbCrA: // from WebP files
+		colour := rowReader(&src.YCbCr)
+		return func(dst []byte, x0, x1, y int) {
+			colour(dst, x0, x1, y)
+			i := src.AOffset(b.Min.X, b.Min.Y+y)
+			for x, a := range src.A[i+x0 : i+x1] {
+				dst[4*x+3] = a
+			}
+		}
 	case *image.Paletted:
 		// Broken files can hold indexes past the end of the palette. Those
 		// pixels become transparent.

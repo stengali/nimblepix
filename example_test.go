@@ -33,3 +33,15 @@ func ExampleShrinkFor() {
 	// (1000,750) <nil>
 	// (400,300)
 }
+
+func ExampleFitForAI() {
+	screenshot := image.NewNRGBA(image.Rect(0, 0, 1920, 1080))
+	model := nimblepix.ClaudeHighRes
+	fmt.Println("as it is:", model.Tokens(1920, 1080), "tokens")
+	small := nimblepix.FitForAI(screenshot, model, 1200, nimblepix.Lanczos)
+	size := small.Bounds().Size()
+	fmt.Println(size, model.Tokens(size.X, size.Y), "tokens")
+	// Output:
+	// as it is: 2691 tokens
+	// (1288,724) 1196 tokens
+}

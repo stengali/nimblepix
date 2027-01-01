@@ -8,6 +8,7 @@ import (
 	"image/color"
 	"image/jpeg"
 	"math/rand/v2"
+	"os"
 	"testing"
 )
 
@@ -121,6 +122,13 @@ func FuzzDecode(f *testing.F) {
 			}
 			f.Add(b.Bytes())
 		}
+	}
+	for _, name := range []string{"lossy", "lossy-alpha", "lossless"} {
+		file, err := os.ReadFile("testdata/" + name + ".webp")
+		if err != nil {
+			f.Fatal(err)
+		}
+		f.Add(file)
 	}
 	var b bytes.Buffer
 	jpeg.Encode(&b, samples(40, 30)["YCbCrSubsampleRatio420"], nil)

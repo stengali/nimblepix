@@ -48,7 +48,12 @@ func decodeAny(r io.Reader, cfg *decodeConfig, turned bool) (image.Image, error)
 	if img != nil {
 		return img, nil
 	}
-	img, _, err := image.Decode(io.MultiReader(bytes.NewReader(d.buf), d))
+	isWebP := d.need(12) && string(d.buf[:4]) == "RIFF" && string(d.buf[8:12]) == "WEBP"
+	rest := io.MultiReader(bytes.NewReader(d.buf), d)
+	if isWebP {
+		return decodeWebP(rest)
+	}
+	img, _, err := image.Decode(rest)
 	return img, err
 }
 

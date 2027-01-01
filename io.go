@@ -21,8 +21,9 @@ import (
 // Format is an image file format.
 type Format int
 
-// The formats that Encode and Save can write. Decode and Open read them too,
-// and any other format registered with the standard image package.
+// The formats that Encode and Save can write. Decode and Open read them too, as
+// well as WebP (still pictures only) and any other format registered with the
+// standard image package.
 const (
 	JPEG Format = iota
 	PNG
