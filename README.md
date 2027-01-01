@@ -6,7 +6,7 @@ Go, so there is no cgo and no C library to install.
 
 ![test](https://github.com/stengali/nimblepix/actions/workflows/test.yml/badge.svg)
 
-This is a preview (v0.1). It is well tested but new, so try it on your own
+This is an early version. It is well tested but new, so try it on your own
 pictures before you rely on it.
 
 ## Try it in five minutes
@@ -121,6 +121,15 @@ cd nimblepix/compare
 go run ./speed
 go run ./speed /path/to/photo.jpg
 ```
+
+On real photos, opening, shrinking and saving took this many times less time than with disintegration/imaging, on an Intel Xeon server:
+
+| | one core | four cores, one photo at a time |
+|---|---|---|
+| Ordinary web JPEGs (6 megapixels, about 1 MB) | 7 times | 5 times |
+| Large files straight from a camera (6 megapixels, about 5 MB) | 4 times | 3.5 times |
+
+With four cores the gain is smaller, because disintegration/imaging also shrinks on all cores, while opening a JPEG stays mostly one core's work. It is 4 to 7 times on one core, depending on the photo and the machine.
 
 Good to know:
 
