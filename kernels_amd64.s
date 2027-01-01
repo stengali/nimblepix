@@ -311,3 +311,160 @@ hftaps:
 	JNZ          hfpixel
 	VZEROUPPER
 	RET
+
+// The constants of transform8 in jpeg.go.
+DATA idctk<>+0(SB)/4, $4433
+DATA idctk<>+4(SB)/4, $15137
+DATA idctk<>+8(SB)/4, $6270
+DATA idctk<>+12(SB)/4, $9633
+DATA idctk<>+16(SB)/4, $-7373
+DATA idctk<>+20(SB)/4, $-20995
+DATA idctk<>+24(SB)/4, $-16069
+DATA idctk<>+28(SB)/4, $-3196
+DATA idctk<>+32(SB)/4, $2446
+DATA idctk<>+36(SB)/4, $16819
+DATA idctk<>+40(SB)/4, $25172
+DATA idctk<>+44(SB)/4, $12299
+DATA idctk<>+48(SB)/4, $1024
+DATA idctk<>+52(SB)/4, $33685504
+GLOBL idctk<>(SB), RODATA|NOPTR, $56
+
+#define MULK(at, src, dst) \
+	VPBROADCASTD idctk<>+at(SB), Y15 \
+	VPMULLD Y15, src, dst
+
+// Transforms Y0 to Y7, each one input for 8 transforms side by side. The
+// results end up in Y8, Y9, Y10, Y11, Y4, Y5, Y6, Y7.
+#define TRANSFORM(round, shift) \
+	VPADDD Y2, Y6, Y8 \
+	MULK(0, Y8, Y8) \
+	MULK(4, Y6, Y9) \
+	VPSUBD Y9, Y8, Y9 \
+	MULK(8, Y2, Y10) \
+	VPADDD Y10, Y8, Y8 \
+	VPADDD Y4, Y0, Y10 \
+	VPSUBD Y4, Y0, Y11 \
+	VPSLLD $13, Y10, Y10 \
+	VPSLLD $13, Y11, Y11 \
+	VPBROADCASTD idctk<>+round(SB), Y15 \
+	VPADDD Y15, Y10, Y10 \
+	VPADDD Y15, Y11, Y11 \
+	VPADDD Y8, Y10, Y0 \
+	VPSUBD Y8, Y10, Y4 \
+	VPADDD Y9, Y11, Y2 \
+	VPSUBD Y9, Y11, Y6 \
+	VPADDD Y7, Y3, Y8 \
+	VPADDD Y5, Y1, Y9 \
+	VPADDD Y8, Y9, Y10 \
+	MULK(12, Y10, Y10) \
+	MULK(24, Y8, Y8) \
+	VPADDD Y10, Y8, Y8 \
+	MULK(28, Y9, Y9) \
+	VPADDD Y10, Y9, Y9 \
+	VPADDD Y7, Y1, Y10 \
+	MULK(16, Y10, Y10) \
+	VPADDD Y5, Y3, Y11 \
+	MULK(20, Y11, Y11) \
+	MULK(32, Y7, Y7) \
+	VPADDD Y10, Y7, Y7 \
+	VPADDD Y8, Y7, Y7 \
+	MULK(36, Y5, Y5) \
+	VPADDD Y11, Y5, Y5 \
+	VPADDD Y9, Y5, Y5 \
+	MULK(40, Y3, Y3) \
+	VPADDD Y11, Y3, Y3 \
+	VPADDD Y8, Y3, Y3 \
+	MULK(44, Y1, Y1) \
+	VPADDD Y10, Y1, Y1 \
+	VPADDD Y9, Y1, Y1 \
+	VPADDD Y1, Y0, Y8 \
+	VPSUBD Y1, Y0, Y12 \
+	VPADDD Y3, Y2, Y9 \
+	VPSUBD Y3, Y2, Y13 \
+	VPADDD Y5, Y6, Y10 \
+	VPSUBD Y5, Y6, Y14 \
+	VPADDD Y7, Y4, Y11 \
+	VPSUBD Y7, Y4, Y4 \
+	VPSRAD $shift, Y8, Y8 \
+	VPSRAD $shift, Y9, Y9 \
+	VPSRAD $shift, Y10, Y10 \
+	VPSRAD $shift, Y11, Y11 \
+	VPSRAD $shift, Y4, Y4 \
+	VPSRAD $shift, Y14, Y5 \
+	VPSRAD $shift, Y13, Y6 \
+	VPSRAD $shift, Y12, Y7
+
+// Turns rows into columns: from where TRANSFORM leaves them to Y0 to Y7.
+#define TURN \
+	VPUNPCKLDQ Y9, Y8, Y0 \
+	VPUNPCKHDQ Y9, Y8, Y1 \
+	VPUNPCKLDQ Y11, Y10, Y2 \
+	VPUNPCKHDQ Y11, Y10, Y3 \
+	VPUNPCKLDQ Y5, Y4, Y8 \
+	VPUNPCKHDQ Y5, Y4, Y9 \
+	VPUNPCKLDQ Y7, Y6, Y10 \
+	VPUNPCKHDQ Y7, Y6, Y11 \
+	VPUNPCKLQDQ Y2, Y0, Y4 \
+	VPUNPCKHQDQ Y2, Y0, Y5 \
+	VPUNPCKLQDQ Y3, Y1, Y6 \
+	VPUNPCKHQDQ Y3, Y1, Y7 \
+	VPUNPCKLQDQ Y10, Y8, Y12 \
+	VPUNPCKHQDQ Y10, Y8, Y13 \
+	VPUNPCKLQDQ Y11, Y9, Y14 \
+	VPUNPCKHQDQ Y11, Y9, Y15 \
+	VPERM2I128 $0x20, Y12, Y4, Y0 \
+	VPERM2I128 $0x20, Y13, Y5, Y1 \
+	VPERM2I128 $0x20, Y14, Y6, Y2 \
+	VPERM2I128 $0x20, Y15, Y7, Y3 \
+	VPERM2I128 $0x31, Y12, Y4, Y4 \
+	VPERM2I128 $0x31, Y13, Y5, Y5 \
+	VPERM2I128 $0x31, Y14, Y6, Y6 \
+	VPERM2I128 $0x31, Y15, Y7, Y7
+
+#define LOAD(n, reg) \
+	VPMOVSXWD (n*16)(SI), reg \
+	VPMULLD (n*32)(BX), reg, reg
+
+// func idctASM(dst *uint8, stride int, coef *int16, quant, tmp *int32)
+TEXT ·idctASM(SB), NOSPLIT, $0-40
+	MOVQ dst+0(FP), DI
+	MOVQ stride+8(FP), DX
+	MOVQ coef+16(FP), SI
+	MOVQ quant+24(FP), BX
+	LOAD(0, Y0)
+	LOAD(1, Y1)
+	LOAD(2, Y2)
+	LOAD(3, Y3)
+	LOAD(4, Y4)
+	LOAD(5, Y5)
+	LOAD(6, Y6)
+	LOAD(7, Y7)
+	TRANSFORM(48, 11)
+	TURN
+	TRANSFORM(52, 18)
+	TURN
+	VPACKSSDW Y1, Y0, Y0
+	VPACKSSDW Y3, Y2, Y2
+	VPACKSSDW Y5, Y4, Y4
+	VPACKSSDW Y7, Y6, Y6
+	VPACKUSWB Y2, Y0, Y0
+	VPACKUSWB Y6, Y4, Y4
+	// Each half row is a dword: rows 0 to 3 in the low lane, then again.
+	VEXTRACTI128 $1, Y0, X1
+	VEXTRACTI128 $1, Y4, X5
+	VPUNPCKLDQ X1, X0, X2
+	VPUNPCKHDQ X1, X0, X3
+	VPUNPCKLDQ X5, X4, X6
+	VPUNPCKHDQ X5, X4, X7
+	LEAQ (DX)(DX*2), CX
+	LEAQ (DI)(DX*4), R8
+	VMOVQ X2, (DI)
+	VMOVHPS X2, (DI)(DX*1)
+	VMOVQ X3, (DI)(DX*2)
+	VMOVHPS X3, (DI)(CX*1)
+	VMOVQ X6, (R8)
+	VMOVHPS X6, (R8)(DX*1)
+	VMOVQ X7, (R8)(DX*2)
+	VMOVHPS X7, (R8)(CX*1)
+	VZEROUPPER
+	RET

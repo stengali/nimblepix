@@ -1,6 +1,6 @@
 //go:build amd64 || arm64
 
-package imaging
+package nimblepix
 
 // The vector kernels, in kernels_amd64.s and kernels_arm64.s. They read and
 // write only what the callers in weights.go and alpha.go have checked.
@@ -22,3 +22,6 @@ func limitASM(acc *float32, n int)
 
 //go:noescape
 func horizFASM(dst, acc *float32, starts *int32, w *float32, pairs, n int)
+
+//go:noescape
+func idctASM(dst *uint8, stride int, coef *int16, quant, tmp *int32)

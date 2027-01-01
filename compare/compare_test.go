@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	old "github.com/disintegration/imaging"
-	ours "github.com/stengali/imaging"
+	ours "github.com/stengali/nimblepix"
 )
 
 // picture draws smooth shapes, hard edges and a little noise.

@@ -1,4 +1,4 @@
-module github.com/stengali/imaging
+module github.com/stengali/nimblepix
 
 go 1.26.0
 

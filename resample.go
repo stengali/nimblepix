@@ -1,4 +1,4 @@
-package imaging
+package nimblepix
 
 import (
 	"image"

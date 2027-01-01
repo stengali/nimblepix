@@ -10,7 +10,7 @@ import (
 	"time"
 
 	old "github.com/disintegration/imaging"
-	ours "github.com/stengali/imaging"
+	ours "github.com/stengali/nimblepix"
 )
 
 func cpuTime() time.Duration {
@@ -37,6 +37,10 @@ func TestSpeed(t *testing.T) {
 		return b.Bytes()
 	}
 	open := func() image.Image { m, _ := jpeg.Decode(bytes.NewReader(file.Bytes())); return m }
+	openOurs := func(opts ...ours.DecodeOption) image.Image {
+		m, _ := ours.Decode(bytes.NewReader(file.Bytes()), opts...)
+		return m
+	}
 	jobs := []struct {
 		name     string
 		old, new func()
@@ -45,7 +49,9 @@ func TestSpeed(t *testing.T) {
 		{"resize opaque", func() { old.Resize(opaque, 800, 600, old.Lanczos) }, func() { ours.Resize(opaque, 800, 600, ours.Lanczos) }},
 		{"resize transparent", func() { old.Resize(alpha, 800, 600, old.Lanczos) }, func() { ours.Resize(alpha, 800, 600, ours.Lanczos) }},
 		{"blur 800x600", func() { old.Blur(small, 3) }, func() { ours.Blur(small, 3) }},
-		{"open+resize+save", func() { sink(old.Resize(open(), 800, 600, old.Lanczos)) }, func() { sink(ours.Resize(open(), 800, 600, ours.Lanczos)) }},
+		{"open", func() { open() }, func() { openOurs() }},
+		{"open+resize+save", func() { sink(old.Resize(open(), 800, 600, old.Lanczos)) }, func() { sink(ours.Resize(openOurs(), 800, 600, ours.Lanczos)) }},
+		{"same, ShrinkFor", func() { sink(old.Resize(open(), 800, 600, old.Lanczos)) }, func() { sink(ours.Resize(openOurs(ours.ShrinkFor(800, 600)), 800, 600, ours.Lanczos)) }},
 	}
 	measure := func(f func()) (wall, cpu float64) {
 		const runs = 6

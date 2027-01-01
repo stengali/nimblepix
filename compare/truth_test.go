@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	old "github.com/disintegration/imaging"
-	ours "github.com/stengali/imaging"
+	ours "github.com/stengali/nimblepix"
 )
 
 // exact scales with full precision and rounds only once, at the end.

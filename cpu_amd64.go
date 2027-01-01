@@ -1,4 +1,4 @@
-package imaging
+package nimblepix
 
 // Implemented in kernels_amd64.s.
 func cpuid(eax, ecx uint32) (a, b, c, d uint32)

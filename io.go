@@ -1,4 +1,4 @@
-package imaging
+package nimblepix
 
 import (
 	"bufio"
@@ -33,10 +33,10 @@ const (
 )
 
 // ErrUnsupportedFormat means that the file format or extension is unknown.
-var ErrUnsupportedFormat = errors.New("imaging: unsupported image format")
+var ErrUnsupportedFormat = errors.New("nimblepix: unsupported image format")
 
 // ErrTooLarge means that an image has more pixels than MaxPixels allows.
-var ErrTooLarge = errors.New("imaging: image is too large")
+var ErrTooLarge = errors.New("nimblepix: image is too large")
 
 func (f Format) String() string {
 	names := [...]string{"JPEG", "PNG", "GIF", "TIFF", "BMP"}
@@ -70,8 +70,9 @@ func FormatFromFilename(filename string) (Format, error) {
 }
 
 type decodeConfig struct {
-	orient    bool
-	maxPixels int64
+	orient     bool
+	maxPixels  int64
+	forW, forH int
 }
 
 // DecodeOption changes how Decode and Open work.
@@ -87,6 +88,18 @@ func AutoOrientation(enabled bool) DecodeOption {
 // strangers: a tiny file can claim to hold a gigantic picture.
 func MaxPixels(n int) DecodeOption {
 	return func(c *decodeConfig) { c.maxPixels = int64(n) }
+}
+
+// ShrinkFor tells Decode that the picture is only needed to make one of about
+// width by height pixels. A JPEG may then be opened at a half, a quarter or an
+// eighth of its size, which takes a fraction of the memory and a little less
+// time. It stays at least twice as large
+// as asked for in both directions, unless the file is smaller than that. Zero
+// means any size, as in Resize, and other formats are opened in full.
+//
+// The bounds of the image are then not the size of the picture in the file.
+func ShrinkFor(width, height int) DecodeOption {
+	return func(c *decodeConfig) { c.forW, c.forH = min(width, 1<<20), min(height, 1<<20) }
 }
 
 // headerSize is how far into a file Decode looks for sizes and EXIF tags.
@@ -116,7 +129,7 @@ func Decode(r io.Reader, opts ...DecodeOption) (image.Image, error) {
 		}
 		r = io.MultiReader(strings.NewReader(head.String()), r)
 	}
-	img, _, err := image.Decode(r)
+	img, err := decodeAny(r, &cfg, turn >= 5)
 	if err != nil {
 		return nil, err
 	}
