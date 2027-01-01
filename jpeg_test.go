@@ -153,7 +153,7 @@ func TestJPEGMatchesStandard(t *testing.T) {
 					useSIMD = false
 					defer func() { useSIMD = old }()
 				}
-				got := decodeBaseline(&jpegData{r: iotest.OneByteReader(bytes.NewReader(file))}, full)
+				got := decodeJPEG(&jpegData{r: iotest.OneByteReader(bytes.NewReader(file))}, full)
 				if got == nil {
 					t.Fatalf("%v %s: left to the standard library", size, name)
 				}
@@ -218,24 +218,26 @@ func FuzzJPEG(f *testing.F) {
 	for _, file := range jpegFiles(37, 21) {
 		f.Add(file, uint8(3))
 	}
-	f.Fuzz(func(t *testing.T, file []byte, size uint8) {
-		c, err := jpeg.DecodeConfig(bytes.NewReader(file))
-		if err == nil && c.Width*c.Height > 1<<20 {
-			return
-		}
-		want, err := jpeg.Decode(bytes.NewReader(file))
-		got := decodeBaseline(&jpegData{r: bytes.NewReader(file)}, full)
-		decodeBaseline(&jpegData{r: bytes.NewReader(file)}, func(int, int) (int, bool) { return 1 << (size & 3), size&4 != 0 })
-		if got == nil {
-			return
-		}
-		if err != nil {
-			t.Fatalf("read a file that the standard library refuses: %v", err)
-		}
-		if got.Bounds() != want.Bounds() {
-			t.Fatalf("%v, want %v", got.Bounds(), want.Bounds())
-		}
-	})
+	f.Fuzz(fuzzJPEG)
+}
+
+func fuzzJPEG(t *testing.T, file []byte, size uint8) {
+	c, err := jpeg.DecodeConfig(bytes.NewReader(file))
+	if err == nil && c.Width*c.Height > 1<<20 {
+		return
+	}
+	want, err := jpeg.Decode(bytes.NewReader(file))
+	got := decodeJPEG(&jpegData{r: bytes.NewReader(file)}, full)
+	decodeJPEG(&jpegData{r: bytes.NewReader(file)}, func(int, int) (int, bool) { return 1 << (size & 3), size&4 != 0 })
+	if got == nil {
+		return
+	}
+	if err != nil {
+		t.Fatalf("read a file that the standard library refuses: %v", err)
+	}
+	if got.Bounds() != want.Bounds() {
+		t.Fatalf("%v, want %v", got.Bounds(), want.Bounds())
+	}
 }
 
 func TestForwardTransformVector(t *testing.T) {
@@ -372,7 +374,7 @@ func FuzzSaveJPEG(f *testing.F) {
 		if err != nil || got.Bounds() != m.Rect {
 			t.Fatalf("%v %v", got, err)
 		}
-		if decodeBaseline(&jpegData{r: &b}, full) == nil {
+		if decodeJPEG(&jpegData{r: &b}, full) == nil {
 			t.Fatal("our own reader refuses it")
 		}
 	})

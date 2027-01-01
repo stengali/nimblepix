@@ -10,10 +10,10 @@ import (
 	"sync"
 )
 
-// This file reads the most common kind of JPEG, baseline with 8 bits per
-// sample, faster than the standard library. Anything unusual or damaged is
-// left to the standard library, which then decides what the picture or the
-// error is.
+// This file reads the most common kinds of JPEG, baseline and (with
+// progressive.go) progressive with 8 bits per sample, faster than the standard
+// library. Anything unusual or damaged is left to the standard library, which
+// then decides what the picture or the error is.
 
 // jpegData holds what has been read of a file, so that the standard library
 // can start over from the beginning.
@@ -39,7 +39,7 @@ func (d *jpegData) Read(p []byte) (int, error) {
 // be turned on its side afterwards.
 func decodeAny(r io.Reader, cfg *decodeConfig, turned bool) (image.Image, error) {
 	d := &jpegData{r: r, size: cfg.fileSize}
-	img := decodeBaseline(d, func(w, h int) (int, bool) {
+	img := decodeJPEG(d, func(w, h int) (int, bool) {
 		if turned {
 			w, h = h, w
 		}
@@ -119,6 +119,11 @@ type jpegHeader struct {
 	quant      [4]*[64]int32 // in natural order
 	dc, ac     [2]*huffman
 	scan       int // where the compressed data starts
+
+	progressive bool
+	scanHeader  []byte // of the scan that starts next, if progressive
+	// across and down count the MCUs, the units in which the planes are mixed.
+	across, down int
 }
 
 // unzig gives the position in an 8 by 8 block of each stored coefficient.
@@ -139,22 +144,32 @@ func readJPEGHeader(d *jpegData) *jpegHeader {
 		d.buf = append(make([]byte, 0, n), d.buf...)
 	}
 	h := &jpegHeader{}
-	at := 2
+	if h.scan = h.segments(d, 2); h.scan == 0 {
+		return nil
+	}
+	return h
+}
+
+// segments reads from at, where a marker must be, up to the start of a scan. It
+// returns where the compressed data starts, or 0 if this decoder cannot handle
+// the file.
+func (h *jpegHeader) segments(d *jpegData, at int) int {
 	for {
 		if !d.need(at+4) || d.buf[at] != 0xff {
-			return nil
+			return 0
 		}
 		marker := d.buf[at+1]
 		n := int(binary.BigEndian.Uint16(d.buf[at+2:]))
 		if marker < 0xc0 || marker == 0xff || n < 2 || !d.need(at+2+n) {
-			return nil
+			return 0
 		}
 		body := d.buf[at+4 : at+2+n]
 		at += 2 + n
 		ok := true
 		switch {
-		case marker == 0xc0:
+		case marker == 0xc0, marker == 0xc2:
 			ok = h.frame(body)
+			h.progressive = marker == 0xc2
 		case marker == 0xc4:
 			ok = h.huffman(body)
 		case marker == 0xdb:
@@ -165,20 +180,21 @@ func readJPEGHeader(d *jpegData) *jpegHeader {
 				h.restart = int(binary.BigEndian.Uint16(body))
 			}
 		case marker == 0xda:
-			if !h.start(body) {
-				return nil
+			if h.progressive {
+				h.scanHeader = body
+			} else if !h.start(body) {
+				return 0
 			}
-			h.scan = at
-			return h
+			return at
 		case marker == 0xee:
 			// An Adobe tag with transform 0 means RGB instead of YCbCr.
 			ok = !(len(body) >= 12 && string(body[:5]) == "Adobe" && body[11] != 1)
 		case marker >= 0xe0 && marker <= 0xef || marker == 0xfe:
 		default:
-			return nil // progressive, lossless, arithmetic or damaged
+			return 0 // lossless, arithmetic or damaged
 		}
 		if !ok {
-			return nil
+			return 0
 		}
 	}
 }
@@ -204,6 +220,7 @@ func (h *jpegHeader) frame(b []byte) bool {
 		// The sampling of a lone component has no meaning.
 		h.comp[0].h, h.comp[0].v = 1, 1
 		h.maxH, h.maxV = 1, 1
+		h.across, h.down = (h.w+7)/8, (h.h+7)/8
 		return true
 	}
 	y, cb, cr := h.comp[0], h.comp[1], h.comp[2]
@@ -211,6 +228,8 @@ func (h *jpegHeader) frame(b []byte) bool {
 		return false
 	}
 	h.maxH, h.maxV = y.h, y.v
+	h.across = (h.w + 8*h.maxH - 1) / (8 * h.maxH)
+	h.down = (h.h + 8*h.maxV - 1) / (8 * h.maxV)
 	return cb.h == 1 && cb.v == 1 && cr.h == 1 && cr.v == 1
 }
 
@@ -418,19 +437,47 @@ func unstuff(d *jpegData, at int) (data []byte, ends []int, next int, ok bool) {
 	return append(data, make([]byte, tail)...), ends, next, true
 }
 
-// band holds the coefficients of one row of MCUs, the units in which the
-// planes of a JPEG are mixed.
+// band holds the coefficients of one row of MCUs.
 type band struct {
 	y     int
 	coef  [3][]int16 // 64 for each block, block rows one after the other
 	dense [3][]bool  // whether a block has more than its average
 }
 
-// decodeBaseline reads the file in d. reduce is given the size of the picture
+// canvas is the picture to paint the blocks on.
+type canvas struct {
+	img     image.Image
+	planes  [3][]byte
+	strides [3]int
+	sizes   [3]int // the width of the blocks of each component
+}
+
+func (h *jpegHeader) canvas(ratio image.YCbCrSubsampleRatio, reduce func(w, h int) (size int, colour bool)) *canvas {
+	size, colour := reduce(h.w, h.h)
+	c := &canvas{sizes: [3]int{size, size, size}}
+	if colour && size < 8 && ratio == image.YCbCrSubsampleRatio420 {
+		c.sizes[1], c.sizes[2] = 2*size, 2*size
+		ratio = image.YCbCrSubsampleRatio444
+	}
+	full := image.Rect(0, 0, h.across*h.maxH*size, h.down*h.maxV*size)
+	crop := image.Rect(0, 0, (h.w*size+7)/8, (h.h*size+7)/8)
+	if len(h.comp) == 1 {
+		m := image.NewGray(full)
+		c.planes[0], c.strides[0], c.img = m.Pix, m.Stride, m.SubImage(crop)
+	} else {
+		m := image.NewYCbCr(full, ratio)
+		c.planes = [3][]byte{m.Y, m.Cb, m.Cr}
+		c.strides = [3]int{m.YStride, m.CStride, m.CStride}
+		c.img = m.SubImage(crop)
+	}
+	return c
+}
+
+// decodeJPEG reads the file in d. reduce is given the size of the picture
 // and returns how many pixels wide each block of 8 should become: 8, 4, 2 or
 // 1, and whether colour stored at half the size is worth twice as many. It
 // returns nil if the standard library should take over.
-func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) image.Image {
+func decodeJPEG(d *jpegData, reduce func(w, h int) (size int, colour bool)) image.Image {
 	h := readJPEGHeader(d)
 	if h == nil {
 		return nil
@@ -439,12 +486,14 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) 
 	if !ok {
 		return nil
 	}
+	if h.progressive {
+		return decodeProgressive(d, h, ratio, reduce)
+	}
 	data, ends, next, ok := unstuff(d, h.scan)
 	if !ok || d.buf[next+1] != 0xd9 {
 		return nil // more scans follow, or the file is cut off
 	}
-	across := (h.w + 8*h.maxH - 1) / (8 * h.maxH)
-	down := (h.h + 8*h.maxV - 1) / (8 * h.maxV)
+	across, down := h.across, h.down
 	blocks := 0
 	for _, c := range h.comp {
 		blocks += c.h * c.v
@@ -459,28 +508,7 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) 
 		return nil
 	}
 
-	size, colour := reduce(h.w, h.h)
-	// sizes is the width of the blocks of each component.
-	sizes := [3]int{size, size, size}
-	if colour && size < 8 && ratio == image.YCbCrSubsampleRatio420 {
-		sizes[1], sizes[2] = 2*size, 2*size
-		ratio = image.YCbCrSubsampleRatio444
-	}
-	full := image.Rect(0, 0, across*h.maxH*size, down*h.maxV*size)
-	crop := image.Rect(0, 0, (h.w*size+7)/8, (h.h*size+7)/8)
-	var img image.Image
-	var planes [3][]byte
-	var strides [3]int
-	if len(h.comp) == 1 {
-		m := image.NewGray(full)
-		planes[0], strides[0], img = m.Pix, m.Stride, m.SubImage(crop)
-	} else {
-		m := image.NewYCbCr(full, ratio)
-		planes = [3][]byte{m.Y, m.Cb, m.Cr}
-		strides = [3]int{m.YStride, m.CStride, m.CStride}
-		img = m.SubImage(crop)
-	}
-
+	pic := h.canvas(ratio, reduce)
 	newBand := func() *band {
 		b := &band{}
 		for i, c := range h.comp {
@@ -493,9 +521,9 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) 
 		for i, c := range h.comp {
 			width := across * c.h
 			for row := range c.v {
-				dst := planes[i][(b.y*c.v+row)*sizes[i]*strides[i]:]
+				dst := pic.planes[i][(b.y*c.v+row)*pic.sizes[i]*pic.strides[i]:]
 				first := row * width
-				paintBlocks(dst, strides[i], sizes[i], b.coef[i][first*64:(first+width)*64], b.dense[i][first:first+width], h.quant[c.quant])
+				paintBlocks(dst, pic.strides[i], pic.sizes[i], b.coef[i][first*64:(first+width)*64], b.dense[i][first:first+width], h.quant[c.quant])
 			}
 		}
 	}
@@ -516,7 +544,7 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) 
 			}
 			paint(b)
 		}
-		return img
+		return pic.img
 	}
 	free, full2 := make(chan *band, 2*workers), make(chan *band, 2*workers)
 	for range 2 * workers {
@@ -544,7 +572,7 @@ func decodeBaseline(d *jpegData, reduce func(w, h int) (size int, colour bool)) 
 	if !ok {
 		return nil
 	}
-	return img
+	return pic.img
 }
 
 // entropy unpacks the compressed data.
