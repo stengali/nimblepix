@@ -3,6 +3,7 @@ package nimblepix
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"image"
 	"io"
 	"os"
@@ -53,7 +54,23 @@ func decodeAny(r io.Reader, cfg *decodeConfig, turned bool) (image.Image, error)
 	if isWebP {
 		return decodeWebP(rest)
 	}
-	img, _, err := image.Decode(rest)
+	return decodeOther(rest)
+}
+
+// decodeOther reads a picture with the decoders of other packages. Some
+// versions of golang.org/x/image crash on certain damaged TIFF files. Here that
+// is an error, as a file from a stranger must not stop the whole program.
+func decodeOther(r io.Reader) (img image.Image, err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			bad, ok := p.(runtime.Error)
+			if !ok {
+				panic(p)
+			}
+			img, err = nil, fmt.Errorf("nimblepix: damaged file: %w", bad)
+		}
+	}()
+	img, _, err = image.Decode(r)
 	return img, err
 }
 

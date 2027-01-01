@@ -12,6 +12,7 @@ jobs:
         include:
           - {os: ubuntu-latest, go: stable}
           - {os: ubuntu-latest, go: oldstable}
+          - {os: ubuntu-latest, go: "1.25"}
           - {os: ubuntu-24.04-arm, go: stable}
           - {os: macos-latest, go: stable}
           - {os: windows-latest, go: stable}
@@ -26,6 +27,7 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - name: Compare the pictures with the original library
+        if: matrix.go != '1.25' # a rival in this test needs 1.26
         run: go test ./...
         working-directory: compare
       - name: 32-bit, without vector code

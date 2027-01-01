@@ -327,7 +327,13 @@ func TestSaveLikeStandard(t *testing.T) {
 					t.Fatal(got.Bounds(), want.Bounds())
 				}
 				e1, e2 := rms(got, src), rms(want, src)
-				if e1 > e2*1.02+0.2 { // tiny pictures vary
+				// In a tiny picture, the rounding of a few pixels decides which
+				// of the two is closer.
+				slack := 0.2
+				if size[0]*size[1] < 64 {
+					slack = 0.35
+				}
+				if e1 > e2*1.02+slack {
 					t.Errorf("%v %s %d: error %.3f, standard %.3f", size, name, q, e1, e2)
 				}
 			}

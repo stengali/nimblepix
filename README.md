@@ -11,7 +11,7 @@ pictures before you rely on it.
 
 ## Try it in five minutes
 
-You need [Go](https://go.dev/dl/) 1.26 or newer.
+You need [Go](https://go.dev/dl/) 1.25 or newer.
 
 ```sh
 mkdir tryit && cd tryit
