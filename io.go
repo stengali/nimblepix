@@ -92,8 +92,8 @@ func MaxPixels(n int) DecodeOption {
 
 // ShrinkFor tells Decode that the picture is only needed to make one of about
 // width by height pixels. A JPEG may then be opened at a half, a quarter or an
-// eighth of its size, which takes a fraction of the memory and a little less
-// time. It stays at least twice as large
+// eighth of its size, which takes less time and a fraction of the memory. It
+// stays at least twice as large
 // as asked for in both directions, unless the file is smaller than that. Zero
 // means any size, as in Resize, and other formats are opened in full.
 //

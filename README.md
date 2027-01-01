@@ -66,7 +66,7 @@ What is different:
 - JPEG colours can differ by one or two steps of 255 from Go's own reader, which rounds differently.
 - Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
 - `MaxPixels` is new. It refuses files that claim to hold a gigantic picture. Use it for files from strangers.
-- `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves memory.
+- `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves time and memory.
 - `AutoOrientation` also finds the tag when other metadata comes first.
 
 ## Speed
@@ -77,19 +77,19 @@ On a Mac with Apple's own chip (GitHub's `macos-latest` machine):
 
 | | disintegration/imaging | boxes-ltd/imaging (a maintained fork) | x/image/draw | nimblepix |
 |---|---|---|---|---|
-| Shrink a JPEG photo | 161 | 123 | 194 | **10** |
-| Shrink an opaque PNG | 141 | 103 | 159 | **24** |
-| Shrink a transparent PNG | 129 | 94 | 139 | **46** |
-| Open, shrink and save a JPEG | 326 | 282 | 352 | **65** |
+| Shrink a JPEG photo | 195 | 151 | 228 | **11** |
+| Shrink an opaque PNG | 135 | 102 | 159 | **24** |
+| Shrink a transparent PNG | 131 | 98 | 161 | **52** |
+| Open, shrink and save a JPEG | 330 | 300 | 348 | **60** |
 
 On an Intel Xeon server:
 
 | | disintegration/imaging | boxes-ltd/imaging | x/image/draw | nimblepix |
 |---|---|---|---|---|
-| Shrink a JPEG photo | 238 | 171 | 294 | **11** |
-| Shrink an opaque PNG | 195 | 129 | 247 | **28** |
-| Shrink a transparent PNG | 192 | 129 | 246 | **41** |
-| Open, shrink and save a JPEG | 384 | 314 | 434 | **69** |
+| Shrink a JPEG photo | 243 | 171 | 291 | **11** |
+| Shrink an opaque PNG | 198 | 127 | 246 | **29** |
+| Shrink a transparent PNG | 199 | 127 | 246 | **41** |
+| Open, shrink and save a JPEG | 385 | 312 | 433 | **61** |
 
 All use the Lanczos filter, except x/image/draw, which lacks it and uses the cheaper CatmullRom.
 Transparent pictures gain least: on GitHub's ARM Linux machine they take 112 ms, against 128 ms for the fork.
@@ -106,7 +106,7 @@ go run ./speed /path/to/photo.jpg
 Good to know:
 
 - The test makes very small pictures from large ones, where nimblepix gains most.
-- Two newer libraries are closer in speed. [pgaskin/arez](https://github.com/pgaskin/arez) shrinks photos about as fast and is often faster on opaque pictures, but needs Go's experimental `GOEXPERIMENT=simd` build. [gen2brain/jpegn](https://github.com/gen2brain/jpegn) opens ordinary JPEGs more slowly than nimblepix, but is faster at progressive ones and at saving. Together they do the whole job in about the same time. See for yourself with `cd compare/rivals && GOEXPERIMENT=simd go run .`
+- Two newer libraries are closer in speed. [pgaskin/arez](https://github.com/pgaskin/arez) shrinks photos about as fast and is often faster on opaque pictures, but needs Go's experimental `GOEXPERIMENT=simd` build. [gen2brain/jpegn](https://github.com/gen2brain/jpegn) opens ordinary JPEGs more slowly than nimblepix, but is faster at progressive ones. Opening with one, shrinking with the other and saving takes longer than with nimblepix in our tests. See for yourself with `cd compare/rivals && GOEXPERIMENT=simd go run .`
 - The fast JPEG reader handles ordinary ("baseline") files. Progressive files, which some websites use, go to Go's own reader at its normal speed.
 - Saving is faster for opaque pictures. Gray ones use Go's own code.
 - The vector code runs on Intel and AMD processors with AVX2 and on 64-bit ARM, such as Apple's. Other processors use plain Go code, which is slower.
