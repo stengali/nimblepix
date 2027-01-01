@@ -1,0 +1,23 @@
+name: speed
+on:
+  workflow_dispatch:
+  push:
+    paths: ["compare/speed/**", ".github/workflows/speed.yml"]
+permissions:
+  contents: read
+jobs:
+  speed:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache-dependency-path: "**/go.sum"
+      - run: go run ./speed | tee -a "$GITHUB_STEP_SUMMARY"
+        working-directory: compare

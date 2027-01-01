@@ -1,54 +1,105 @@
-# nimblepix (private draft)
+# nimblepix
 
-Fast image resizing for Go. Makes thumbnails and edits pictures, without cgo.
+Fast image resizing for Go. Opens photos, makes thumbnails, crops, rotates,
+blurs and saves. No cgo and nothing else to install.
 
-It has the same functions as [disintegration/imaging](https://github.com/disintegration/imaging),
-whose last code change was in December 2020. Most programs switch by changing one line:
+![test](https://github.com/stengali/nimblepix/actions/workflows/test.yml/badge.svg)
+
+This is a preview (v0.1). It is well tested but new, so try it on your own
+pictures before you rely on it.
+
+## Try it in five minutes
+
+You need [Go](https://go.dev/dl/) 1.26 or newer.
+
+```sh
+mkdir tryit && cd tryit
+go mod init tryit
+go get github.com/stengali/nimblepix@latest
+```
+
+Save this as `main.go`, next to a photo called `photo.jpg`:
+
+```go
+package main
+
+import (
+	"log"
+
+	"github.com/stengali/nimblepix"
+)
+
+func main() {
+	photo, err := nimblepix.Open("photo.jpg", nimblepix.AutoOrientation(true))
+	if err != nil {
+		log.Fatal(err)
+	}
+	small := nimblepix.Fit(photo, 800, 600, nimblepix.Lanczos)
+	if err := nimblepix.Save(small, "small.jpg"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+Run `go run .` and open `small.jpg`.
+
+There is also a ready-made command:
+
+```sh
+go run github.com/stengali/nimblepix/example/thumbnail@latest photo.jpg small.jpg
+```
+
+## Switching from disintegration/imaging
+
+nimblepix has the same functions as
+[disintegration/imaging](https://github.com/disintegration/imaging), whose last
+code change was in December 2020. Most programs switch by changing one line:
 
 ```diff
 -import "github.com/disintegration/imaging"
 +import imaging "github.com/stengali/nimblepix"
 ```
 
-```go
-photo, err := imaging.Open("photo.jpg", imaging.AutoOrientation(true))
-small := imaging.Fit(photo, 800, 600, imaging.Lanczos)
-err = imaging.Save(small, "small.jpg")
-```
+What is different:
+
+- Pictures look the same but are not identical byte for byte. The tests in `compare` check how close they are.
+- JPEG colours can differ by one or two steps of 255 from Go's own reader, which rounds differently.
+- Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
+- `MaxPixels` is new. It refuses files that claim to hold a gigantic picture. Use it for files from strangers.
+- `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves memory.
+- `AutoOrientation` also finds the tag when other metadata comes first.
 
 ## Speed
 
-A 4000 by 3000 test picture shrunk to 800 by 600 with Lanczos, on a 4-core Intel Xeon:
+Milliseconds to make an 800 by 600 picture from a 4000 by 3000 one, on one core of an Intel Xeon. Lower is better.
 
-| Job | Original | This library |
-|---|---|---|
-| Shrink a JPEG photo, 1 core | 240 ms | 11 ms |
-| Shrink a JPEG photo, 4 cores | 63 ms | 4 ms |
-| Shrink an opaque PNG, 1 core | 194 ms | 32 ms |
-| Shrink a transparent PNG, 1 core | 193 ms | 40 ms |
-| Open a JPEG, 1 core | 130 ms | 48 ms |
-| Open, shrink and save a JPEG, 1 core | 382 ms | 70 ms |
-| Open, shrink and save a JPEG, 4 cores | 210 ms | 58 ms |
+| | disintegration/imaging | boxes-ltd/imaging (a maintained fork) | x/image/draw | nimblepix |
+|---|---|---|---|---|
+| Shrink a JPEG photo | 238 | 171 | 294 | **11** |
+| Shrink an opaque PNG | 195 | 129 | 247 | **28** |
+| Shrink a transparent PNG | 192 | 129 | 246 | **41** |
+| Open, shrink and save a JPEG | 384 | 314 | 434 | **69** |
 
-The fast JPEG reader handles ordinary ("baseline") files, which is what cameras
-and phones write. Progressive files, which some websites use, and damaged files go to
-Go's own reader at its normal speed. So does saving.
-Repeat the test with `cd compare && go test -run Speed -v`.
+All use the Lanczos filter, except x/image/draw, which lacks it and uses the cheaper CatmullRom.
 
-Hand-written vector code runs on Intel and AMD processors with AVX2, and on
-64-bit ARM processors such as Apple's and AWS Graviton. Both make exactly the
-same pictures in the tests. The ARM code was tested in an emulator, so its speed
-on a real machine is not known yet. Other processors use plain Go code.
+Repeat it on your machine, with a drawn test picture or your own photo:
 
-## Differences from the original
+```sh
+git clone https://github.com/stengali/nimblepix
+cd nimblepix/compare
+go run ./speed
+go run ./speed /path/to/photo.jpg
+```
 
-- Pictures look the same but are not identical byte for byte. `compare` checks this.
-- Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
-- `MaxPixels` is new. It refuses files that claim to hold a gigantic picture.
-- `ShrinkFor` is new. It opens a JPEG at reduced size when only a small picture is needed, which saves memory.
-- JPEG colours can differ by one or two steps of 255 from Go's own reader, which rounds differently.
-- `AutoOrientation` also finds the tag when other metadata comes first.
+Good to know:
+
+- The test makes very small pictures from large ones, where nimblepix gains most.
+- [pgaskin/arez](https://github.com/pgaskin/arez) is not in the table because it needs Go's experimental `GOEXPERIMENT=simd` build. With that, it shrinks a JPEG photo about as fast as nimblepix.
+- The fast JPEG reader handles ordinary ("baseline") files. Progressive files, which some websites use, go to Go's own reader at its normal speed.
+- Saving uses Go's own code and is not faster.
+- The vector code runs on Intel and AMD processors with AVX2 and on 64-bit ARM, such as Apple's. Other processors use plain Go code, which is slower.
 
 ## Credits
 
-The functions and their behaviour follow disintegration/imaging by Grigory Dryapak (MIT licence). The code was written anew.
+The functions and their behaviour follow disintegration/imaging by Grigory
+Dryapak (MIT licence). The code was written anew. MIT licence.

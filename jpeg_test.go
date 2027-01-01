@@ -162,7 +162,7 @@ func TestShrinkForSize(t *testing.T) {
 	file := jpegFiles(403, 302)["greye"]
 	for _, c := range []struct{ w, h, gotW, gotH int }{
 		{100, 75, 202, 151}, {50, 0, 101, 76}, {20, 10, 51, 38}, {101, 75, 403, 302},
-		{0, 0, 403, 302}, {20, 75, 202, 151}, {-1, 1 << 40, 403, 302},
+		{0, 0, 403, 302}, {20, 75, 202, 151}, {-1, math.MaxInt, 403, 302},
 	} {
 		got, err := Decode(bytes.NewReader(file), ShrinkFor(c.w, c.h))
 		if err != nil || got.Bounds() != image.Rect(0, 0, c.gotW, c.gotH) {

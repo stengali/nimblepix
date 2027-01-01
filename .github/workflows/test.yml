@@ -1,0 +1,37 @@
+name: test
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, go: stable}
+          - {os: ubuntu-latest, go: oldstable}
+          - {os: ubuntu-24.04-arm, go: stable}
+          - {os: macos-latest, go: stable}
+          - {os: windows-latest, go: stable}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: "**/go.sum"
+      - run: go vet ./...
+      - run: go test -race ./...
+      - name: Compare the pictures with the original library
+        run: go test ./...
+        working-directory: compare
+      - name: 32-bit, without vector code
+        if: matrix.os == 'ubuntu-latest'
+        run: go test .
+        env: {GOARCH: 386, CGO_ENABLED: 0}
+      - name: Damaged files, 20 seconds
+        if: matrix.os == 'ubuntu-latest'
+        run: go test -run xx -fuzz FuzzJPEG -fuzztime 20s -fuzzminimizetime 20x .
