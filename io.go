@@ -1,0 +1,286 @@
+package imaging
+
+import (
+	"bufio"
+	"encoding/binary"
+	"errors"
+	"fmt"
+	"image"
+	"image/draw"
+	"image/gif"
+	"image/jpeg"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"golang.org/x/image/bmp"
+	"golang.org/x/image/tiff"
+)
+
+// Format is an image file format.
+type Format int
+
+// The formats that Encode and Save can write. Decode and Open read them too,
+// and any other format registered with the standard image package.
+const (
+	JPEG Format = iota
+	PNG
+	GIF
+	TIFF
+	BMP
+)
+
+// ErrUnsupportedFormat means that the file format or extension is unknown.
+var ErrUnsupportedFormat = errors.New("imaging: unsupported image format")
+
+// ErrTooLarge means that an image has more pixels than MaxPixels allows.
+var ErrTooLarge = errors.New("imaging: image is too large")
+
+func (f Format) String() string {
+	names := [...]string{"JPEG", "PNG", "GIF", "TIFF", "BMP"}
+	if f < 0 || int(f) >= len(names) {
+		return ""
+	}
+	return names[f]
+}
+
+// FormatFromExtension finds the format for an extension such as "jpg" or
+// ".png". Upper and lower case are the same.
+func FormatFromExtension(ext string) (Format, error) {
+	switch strings.ToLower(strings.TrimPrefix(ext, ".")) {
+	case "jpg", "jpeg":
+		return JPEG, nil
+	case "png":
+		return PNG, nil
+	case "gif":
+		return GIF, nil
+	case "tif", "tiff":
+		return TIFF, nil
+	case "bmp":
+		return BMP, nil
+	}
+	return -1, ErrUnsupportedFormat
+}
+
+// FormatFromFilename finds the format from the extension of a file name.
+func FormatFromFilename(filename string) (Format, error) {
+	return FormatFromExtension(filepath.Ext(filename))
+}
+
+type decodeConfig struct {
+	orient    bool
+	maxPixels int64
+}
+
+// DecodeOption changes how Decode and Open work.
+type DecodeOption func(*decodeConfig)
+
+// AutoOrientation turns photos upright, as the camera's EXIF tag asks.
+func AutoOrientation(enabled bool) DecodeOption {
+	return func(c *decodeConfig) { c.orient = enabled }
+}
+
+// MaxPixels makes decoding fail with ErrTooLarge, before memory is set aside
+// for the picture, if width times height is over n. Use it for files from
+// strangers: a tiny file can claim to hold a gigantic picture.
+func MaxPixels(n int) DecodeOption {
+	return func(c *decodeConfig) { c.maxPixels = int64(n) }
+}
+
+// headerSize is how far into a file Decode looks for sizes and EXIF tags.
+const headerSize = 256 << 10
+
+// Decode reads an image.
+func Decode(r io.Reader, opts ...DecodeOption) (image.Image, error) {
+	var cfg decodeConfig
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	turn := 0
+	if cfg.orient {
+		br := bufio.NewReaderSize(r, headerSize)
+		head, _ := br.Peek(headerSize) // a read error comes back while decoding
+		turn = orientation(head)
+		r = br
+	}
+	if cfg.maxPixels > 0 {
+		var head strings.Builder
+		c, _, err := image.DecodeConfig(io.TeeReader(r, &head))
+		if err != nil {
+			return nil, err
+		}
+		if c.Width > 0 && int64(c.Height) > cfg.maxPixels/int64(c.Width) {
+			return nil, fmt.Errorf("%w: %d by %d pixels", ErrTooLarge, c.Width, c.Height)
+		}
+		r = io.MultiReader(strings.NewReader(head.String()), r)
+	}
+	img, _, err := image.Decode(r)
+	if err != nil {
+		return nil, err
+	}
+	switch turn {
+	case 2:
+		return FlipH(img), nil
+	case 3:
+		return Rotate180(img), nil
+	case 4:
+		return FlipV(img), nil
+	case 5:
+		return Transpose(img), nil
+	case 6:
+		return Rotate270(img), nil
+	case 7:
+		return Transverse(img), nil
+	case 8:
+		return Rotate90(img), nil
+	}
+	return img, nil
+}
+
+// Open reads an image file.
+func Open(filename string, opts ...DecodeOption) (image.Image, error) {
+	f, err := os.Open(filename)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return Decode(f, opts...)
+}
+
+// orientation finds the EXIF orientation, 1 to 8, in the start of a JPEG
+// file. It returns 0 if there is none or the data is damaged.
+func orientation(b []byte) int {
+	if len(b) < 2 || b[0] != 0xff || b[1] != 0xd8 {
+		return 0
+	}
+	b = b[2:]
+	for len(b) >= 4 && b[0] == 0xff {
+		marker, n := b[1], int(binary.BigEndian.Uint16(b[2:]))
+		if marker == 0xff { // padding
+			b = b[1:]
+			continue
+		}
+		if marker == 0xda || n < 2 { // the picture starts here
+			return 0
+		}
+		body := b[4:min(2+n, len(b))]
+		if marker == 0xe1 && len(body) > 6 && string(body[:6]) == "Exif\x00\x00" {
+			return exifOrientation(body[6:])
+		}
+		if 2+n > len(b) {
+			return 0
+		}
+		b = b[2+n:]
+	}
+	return 0
+}
+
+func exifOrientation(b []byte) int {
+	if len(b) < 8 {
+		return 0
+	}
+	var order binary.ByteOrder
+	switch string(b[:2]) {
+	case "MM":
+		order = binary.BigEndian
+	case "II":
+		order = binary.LittleEndian
+	default:
+		return 0
+	}
+	at := uint64(order.Uint32(b[4:]))
+	if at < 8 || at+2 > uint64(len(b)) {
+		return 0
+	}
+	count := int(order.Uint16(b[at:]))
+	entries := b[at+2:]
+	for ; count > 0 && len(entries) >= 12; count-- {
+		if order.Uint16(entries) == 0x0112 {
+			if v := int(order.Uint16(entries[8:])); v >= 1 && v <= 8 {
+				return v
+			}
+			return 0
+		}
+		entries = entries[12:]
+	}
+	return 0
+}
+
+type encodeConfig struct {
+	jpegQuality int
+	gif         gif.Options
+	png         png.CompressionLevel
+}
+
+// EncodeOption changes how Encode and Save work.
+type EncodeOption func(*encodeConfig)
+
+// JPEGQuality sets the quality of JPEG files, from 1 to 100. It is 95 unless
+// set.
+func JPEGQuality(quality int) EncodeOption {
+	return func(c *encodeConfig) { c.jpegQuality = quality }
+}
+
+// GIFNumColors sets how many colours GIF files use, from 1 to 256. It is 256
+// unless set.
+func GIFNumColors(numColors int) EncodeOption {
+	return func(c *encodeConfig) { c.gif.NumColors = numColors }
+}
+
+// GIFQuantizer sets what chooses the colours of GIF files.
+func GIFQuantizer(quantizer draw.Quantizer) EncodeOption {
+	return func(c *encodeConfig) { c.gif.Quantizer = quantizer }
+}
+
+// GIFDrawer sets what converts a picture to the chosen colours of a GIF file.
+func GIFDrawer(drawer draw.Drawer) EncodeOption {
+	return func(c *encodeConfig) { c.gif.Drawer = drawer }
+}
+
+// PNGCompressionLevel sets how hard PNG files are compressed.
+func PNGCompressionLevel(level png.CompressionLevel) EncodeOption {
+	return func(c *encodeConfig) { c.png = level }
+}
+
+// Encode writes img to w in the given format.
+func Encode(w io.Writer, img image.Image, format Format, opts ...EncodeOption) error {
+	cfg := encodeConfig{jpegQuality: 95, gif: gif.Options{NumColors: 256}}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	switch format {
+	case JPEG:
+		// The JPEG encoder is much faster with RGBA, and opaque pixels are the
+		// same in both layouts.
+		if src, ok := img.(*image.NRGBA); ok && src.Opaque() {
+			img = &image.RGBA{Pix: src.Pix, Stride: src.Stride, Rect: src.Rect}
+		}
+		return jpeg.Encode(w, img, &jpeg.Options{Quality: cfg.jpegQuality})
+	case PNG:
+		enc := png.Encoder{CompressionLevel: cfg.png}
+		return enc.Encode(w, img)
+	case GIF:
+		return gif.Encode(w, img, &cfg.gif)
+	case TIFF:
+		return tiff.Encode(w, img, &tiff.Options{Compression: tiff.Deflate, Predictor: true})
+	case BMP:
+		return bmp.Encode(w, img)
+	}
+	return ErrUnsupportedFormat
+}
+
+// Save writes img to a file. The extension of the name decides the format.
+func Save(img image.Image, filename string, opts ...EncodeOption) error {
+	format, err := FormatFromFilename(filename)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(filename)
+	if err != nil {
+		return err
+	}
+	err = Encode(f, img, format, opts...)
+	return errors.Join(err, f.Close())
+}

@@ -1,0 +1,47 @@
+# imaging (working name, private draft)
+
+Makes thumbnails and edits pictures in Go, quickly and without cgo.
+
+It has the same functions as [disintegration/imaging](https://github.com/disintegration/imaging),
+whose last code change was in December 2020. Most programs switch by changing one line:
+
+```diff
+-import "github.com/disintegration/imaging"
++import "github.com/stengali/imaging"
+```
+
+```go
+photo, err := imaging.Open("photo.jpg", imaging.AutoOrientation(true))
+small := imaging.Fit(photo, 800, 600, imaging.Lanczos)
+err = imaging.Save(small, "small.jpg")
+```
+
+## Speed
+
+A 4000 by 3000 test picture shrunk to 800 by 600 with Lanczos, on a 4-core Intel Xeon:
+
+| Job | Original | This library |
+|---|---|---|
+| Shrink a JPEG photo, 1 core | 241 ms | 11 ms |
+| Shrink a JPEG photo, 4 cores | 63 ms | 4 ms |
+| Shrink an opaque PNG, 1 core | 195 ms | 31 ms |
+| Shrink a transparent PNG, 1 core | 191 ms | 131 ms |
+| Open, shrink and save a JPEG, 1 core | 383 ms | 154 ms |
+| Open, shrink and save a JPEG, 4 cores | 207 ms | 147 ms |
+
+Opening and saving use Go's own JPEG code, which now takes most of the time.
+Repeat the test with `cd compare && go test -run Speed -v`.
+
+The vector code runs on Intel and AMD processors with AVX2. Other processors,
+including Apple and ARM ones, use plain Go code for now.
+
+## Differences from the original
+
+- Pictures look the same but are not identical byte for byte. `compare` checks this.
+- Pixels with a colour number outside the palette, as in damaged files, become transparent. The original crashes on them.
+- `MaxPixels` is new. It refuses files that claim to hold a gigantic picture.
+- `AutoOrientation` also finds the tag when other metadata comes first.
+
+## Credits
+
+The functions and their behaviour follow disintegration/imaging by Grigory Dryapak (MIT licence). The code was written anew.
