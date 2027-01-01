@@ -4,16 +4,7 @@ package imaging
 func cpuid(eax, ecx uint32) (a, b, c, d uint32)
 func xgetbv() (eax, edx uint32)
 
-//go:noescape
-func vertAVX2(dst, src *uint8, stride int, w *int16, pairs, n, shift int)
-
-//go:noescape
-func horiz1AVX2(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
-
-//go:noescape
-func horiz4AVX2(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
-
-// useSIMD reports whether the AVX2 kernels can run on this machine. Tests
+// useSIMD reports whether the vector kernels can run on this machine. Tests
 // switch it off to check that both code paths agree.
 var useSIMD = hasAVX2()
 

@@ -191,68 +191,6 @@ func ycbcrToNRGBA(dst, y, cb, cr []byte) {
 	}
 }
 
-// resampleAlpha handles images with transparency. Colours are weighted by
-// alpha, so that invisible pixels do not bleed into visible ones.
-func resampleAlpha(dst, src *image.NRGBA, xs, ys []span) {
-	w, h := src.Rect.Dx(), src.Rect.Dy()
-	if xs == nil {
-		xs = identity(w)
-	}
-	if ys == nil {
-		ys = identity(h)
-	}
-	parallel(dst.Rect.Dy(), func(next func() (int, bool)) {
-		acc := make([]float32, w*4)
-		for y, ok := next(); ok; y, ok = next() {
-			clear(acc)
-			for k, weight := range ys[y].w {
-				addRow(acc, rowOf(src, ys[y].first+k), float32(weight))
-			}
-			for i := 0; i < len(acc); i += 4 {
-				p := acc[i : i+4 : i+4]
-				a := min(max(p[3], 0), 255)
-				p[0] = min(max(p[0], 0), a*255)
-				p[1] = min(max(p[1], 0), a*255)
-				p[2] = min(max(p[2], 0), a*255)
-				p[3] = a
-			}
-			row := rowOf(dst, y)
-			for x, s := range xs {
-				var r, g, b, a float32
-				px := acc[s.first*4:][:len(s.w)*4]
-				for k, v := range s.w {
-					p, v := px[k*4:k*4+4:k*4+4], float32(v)
-					r += p[0] * v
-					g += p[1] * v
-					b += p[2] * v
-					a += p[3] * v
-				}
-				if a <= 0 {
-					continue
-				}
-				d := row[x*4 : x*4+4 : x*4+4]
-				d[0], d[1], d[2], d[3] = clamp8(r/a), clamp8(g/a), clamp8(b/a), clamp8(a)
-			}
-		}
-	})
-}
-
-// addRow adds one row of pixels, multiplied by alpha and weight, to acc.
-func addRow(acc []float32, row []byte, weight float32) {
-	row = row[:len(acc)]
-	for i := 0; i+4 <= len(acc); i += 4 {
-		s, d := row[i:i+4:i+4], acc[i:i+4:i+4]
-		if s[3] == 0 {
-			continue
-		}
-		a := float32(s[3]) * weight
-		d[0] += float32(s[0]) * a
-		d[1] += float32(s[1]) * a
-		d[2] += float32(s[2]) * a
-		d[3] += a
-	}
-}
-
 func clamp8[F float32 | float64](v F) uint8 {
 	v += 0.5
 	if !(v > 0) { // also catches NaN

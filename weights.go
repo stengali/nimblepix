@@ -154,9 +154,9 @@ func (t *table) column(dst, pix []byte, stride, i, n int) {
 	dst = dst[:n]
 	if t.simd && n >= 32 {
 		whole := n &^ 31
-		vertAVX2(&dst[0], &pix[0], stride, &w[0], t.taps/2, whole, t.shift)
+		vertASM(&dst[0], &pix[0], stride, &w[0], t.taps/2, whole, t.shift)
 		if whole < n {
-			vertAVX2(&dst[n-32], &pix[n-32], stride, &w[0], t.taps/2, 32, t.shift)
+			vertASM(&dst[n-32], &pix[n-32], stride, &w[0], t.taps/2, 32, t.shift)
 		}
 		return
 	}
@@ -175,7 +175,7 @@ func (t *table) column(dst, pix []byte, stride, i, n int) {
 func (t *table) row1(dst, src []byte) {
 	dst = dst[:len(t.starts)]
 	if t.simd {
-		horiz1AVX2(&dst[0], &src[0], &t.starts[0], &t.w[0], t.taps, len(dst), t.shift)
+		horiz1ASM(&dst[0], &src[0], &t.starts[0], &t.w[0], t.taps, len(dst), t.shift)
 		return
 	}
 	round := int32(1) << (t.shift - 1)
@@ -193,7 +193,7 @@ func (t *table) row1(dst, src []byte) {
 func (t *table) row4(dst, src []byte) {
 	dst = dst[:4*len(t.starts)]
 	if t.simd {
-		horiz4AVX2(&dst[0], &src[0], &t.starts[0], &t.w[0], t.taps, len(t.starts), t.shift)
+		horiz4ASM(&dst[0], &src[0], &t.starts[0], &t.w[0], t.taps, len(t.starts), t.shift)
 		return
 	}
 	round := int32(1) << (t.shift - 1)

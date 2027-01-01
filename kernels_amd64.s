@@ -42,9 +42,9 @@ DATA pairw<>+16(SB)/8, $0x0706050407060504
 DATA pairw<>+24(SB)/8, $0x0706050407060504
 GLOBL pairw<>(SB), RODATA|NOPTR, $32
 
-// func vertAVX2(dst, src *uint8, stride int, w *int16, pairs, n, shift int)
+// func vertASM(dst, src *uint8, stride int, w *int16, pairs, n, shift int)
 // n is a multiple of 32. Two source rows are consumed per step.
-TEXT ·vertAVX2(SB), NOSPLIT, $0-56
+TEXT ·vertASM(SB), NOSPLIT, $0-56
 	MOVQ         dst+0(FP), DI
 	MOVQ         src+8(FP), SI
 	MOVQ         stride+16(FP), DX
@@ -112,9 +112,9 @@ vtaps:
 	VZEROUPPER
 	RET
 
-// func horiz1AVX2(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
+// func horiz1ASM(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
 // taps is a multiple of 8.
-TEXT ·horiz1AVX2(SB), NOSPLIT, $0-56
+TEXT ·horiz1ASM(SB), NOSPLIT, $0-56
 	MOVQ  dst+0(FP), DI
 	MOVQ  src+8(FP), SI
 	MOVQ  starts+16(FP), DX
@@ -171,9 +171,9 @@ h1sum:
 	VZEROUPPER
 	RET
 
-// func horiz4AVX2(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
+// func horiz4ASM(dst, src *uint8, starts *int32, w *int16, taps, n, shift int)
 // taps is a multiple of 4; starts are in pixels.
-TEXT ·horiz4AVX2(SB), NOSPLIT, $0-56
+TEXT ·horiz4ASM(SB), NOSPLIT, $0-56
 	MOVQ         dst+0(FP), DI
 	MOVQ         src+8(FP), SI
 	MOVQ         starts+16(FP), DX
@@ -220,5 +220,94 @@ h4taps:
 	ADDQ         $4, DX
 	DECQ         R9
 	JNZ          h4pixel
+	VZEROUPPER
+	RET
+
+DATA f255<>+0(SB)/4, $255.0
+GLOBL f255<>(SB), RODATA|NOPTR, $4
+DATA fone<>+0(SB)/4, $1.0
+GLOBL fone<>(SB), RODATA|NOPTR, $4
+
+// func premulASM(acc *float32, row *uint8, weight float32, n int)
+// n is a multiple of 2 pixels.
+TEXT ·premulASM(SB), NOSPLIT, $0-32
+	MOVQ         acc+0(FP), DI
+	MOVQ         row+8(FP), SI
+	VBROADCASTSS weight+16(FP), Y5
+	MOVQ         n+24(FP), CX
+	VBROADCASTSS fone<>(SB), Y4
+
+premul:
+	VPMOVZXBD (SI), Y0
+	VCVTDQ2PS Y0, Y0
+	VPERMILPS $0xFF, Y0, Y1
+	VMULPS    Y5, Y1, Y1
+	VBLENDPS  $0x88, Y4, Y0, Y0
+	VMULPS    Y1, Y0, Y0
+	VADDPS    (DI), Y0, Y0
+	VMOVUPS   Y0, (DI)
+	ADDQ      $8, SI
+	ADDQ      $32, DI
+	SUBQ      $2, CX
+	JNZ       premul
+	VZEROUPPER
+	RET
+
+// func limitASM(acc *float32, n int)
+TEXT ·limitASM(SB), NOSPLIT, $0-16
+	MOVQ         acc+0(FP), DI
+	MOVQ         n+8(FP), CX
+	VXORPS       X7, X7, X7
+	VBROADCASTSS f255<>(SB), X6
+
+limit:
+	VMOVUPS   (DI), X0
+	VMAXPS    X7, X0, X0
+	VMINPS    X6, X0, X1
+	VPERMILPS $0xFF, X1, X1
+	VMULPS    X6, X1, X1
+	VBLENDPS  $0x08, X6, X1, X1
+	VMINPS    X1, X0, X0
+	VMOVUPS   X0, (DI)
+	ADDQ      $16, DI
+	DECQ      CX
+	JNZ       limit
+	VZEROUPPER
+	RET
+
+// func horizFASM(dst, acc *float32, starts *int32, w *float32, pairs, n int)
+TEXT ·horizFASM(SB), NOSPLIT, $0-48
+	MOVQ dst+0(FP), DI
+	MOVQ acc+8(FP), SI
+	MOVQ starts+16(FP), DX
+	MOVQ w+24(FP), R11
+	MOVQ pairs+32(FP), R8
+	MOVQ n+40(FP), R9
+
+hfpixel:
+	VXORPS  Y0, Y0, Y0
+	MOVLQSX (DX), R10
+	SHLQ    $4, R10
+	ADDQ    SI, R10
+	MOVQ    R8, R12
+
+hftaps:
+	VBROADCASTSS (R11), X1
+	VBROADCASTSS 4(R11), X2
+	VINSERTF128  $1, X2, Y1, Y1
+	VMULPS       (R10), Y1, Y1
+	VADDPS       Y1, Y0, Y0
+	ADDQ         $32, R10
+	ADDQ         $8, R11
+	DECQ         R12
+	JNZ          hftaps
+
+	VEXTRACTF128 $1, Y0, X1
+	VADDPS       X1, X0, X0
+	VMOVUPS      X0, (DI)
+	ADDQ         $16, DI
+	ADDQ         $4, DX
+	DECQ         R9
+	JNZ          hfpixel
 	VZEROUPPER
 	RET

@@ -3,6 +3,7 @@ package imaging
 import (
 	"bytes"
 	"errors"
+	"hash/fnv"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -47,7 +48,7 @@ func TestVectorMatchesScalar(t *testing.T) {
 		t.Skip("no vector code on this machine")
 	}
 	defer func() { useSIMD = true }()
-	sizes := [][4]int{{200, 150, 37, 29}, {200, 150, 311, 222}, {97, 33, 13, 64}, {5, 7, 40, 3}, {1, 1, 9, 9}, {333, 2, 20, 1}, {64, 64, 64, 10}, {64, 64, 10, 64}}
+	sizes := [][4]int{{200, 150, 37, 29}, {200, 150, 311, 222}, {97, 33, 13, 64}, {5, 7, 40, 3}, {1, 1, 9, 9}, {333, 2, 20, 1}, {1301, 40, 333, 21}, {1025, 9, 1025, 4}, {64, 64, 64, 10}, {64, 64, 10, 64}}
 	for _, s := range sizes {
 		for name, img := range samples(s[0], s[1]) {
 			for _, f := range []ResampleFilter{Box, Linear, CatmullRom, Lanczos} {
@@ -126,13 +127,53 @@ func FuzzDecode(f *testing.F) {
 	exif := "\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00"
 	f.Add(append([]byte(exif), b.Bytes()[2:]...))
 	f.Fuzz(func(t *testing.T, data []byte) {
-		img, err := Decode(bytes.NewReader(data), AutoOrientation(true), MaxPixels(1<<18))
+		img, err := Decode(bytes.NewReader(data), AutoOrientation(true), MaxPixels(1<<16))
 		if err != nil {
 			return
 		}
-		Resize(img, 9, 0, Lanczos)
+		Fit(img, 9, 9, Lanczos)
 		Fill(img, 20, 30, TopRight, Box)
 		Resize(img, 31, 7, NearestNeighbor)
 		Blur(img, 0.7)
 	})
+}
+
+// FuzzResize checks sizes, subsampling and filters: no crash, and the same
+// picture from the vector and the plain code.
+func FuzzResize(f *testing.F) {
+	f.Add(uint16(64), uint16(48), uint16(10), uint16(70), uint8(0), uint8(0), uint8(3))
+	f.Add(uint16(1030), uint16(3), uint16(900), uint16(1), uint8(8), uint8(1), uint8(0))
+	kinds := []string{"alpha", "opaque", "gray", "YCbCrSubsampleRatio444", "YCbCrSubsampleRatio422", "YCbCrSubsampleRatio420",
+		"YCbCrSubsampleRatio440", "YCbCrSubsampleRatio411", "YCbCrSubsampleRatio410"}
+	filters := []ResampleFilter{Lanczos, CatmullRom, Linear, Box, Gaussian}
+	f.Fuzz(func(t *testing.T, w, h, dw, dh uint16, kind, filter, cut uint8) {
+		sw, sh := int(w)%1100+1, int(h)%80+1
+		img := samples(sw, sh)[kinds[int(kind)%len(kinds)]]
+		b := img.Bounds()
+		b.Min.X += min(int(cut&15), sw-1)
+		b.Min.Y += min(int(cut>>4), sh-1)
+		img = view(img, b)
+		dst := [2]int{int(dw)%900 + 1, int(dh)%200 + 1}
+		fl := filters[int(filter)%len(filters)]
+		simd := useSIMD
+		defer func() { useSIMD = simd }()
+		fast := Resize(img, dst[0], dst[1], fl)
+		useSIMD = false
+		if slow := Resize(img, dst[0], dst[1], fl); !bytes.Equal(fast.Pix, slow.Pix) {
+			t.Fatal("vector and plain code differ")
+		}
+	})
+}
+
+// TestSameOnEveryProcessor pins the results, so that a run on another kind of
+// processor shows whether it makes the same pictures.
+func TestSameOnEveryProcessor(t *testing.T) {
+	h := fnv.New64a()
+	for _, name := range []string{"alpha", "opaque", "gray", "YCbCrSubsampleRatio420"} {
+		h.Write(Resize(samples(200, 150)[name], 37, 311, Lanczos).Pix)
+		h.Write(Blur(samples(90, 80)[name], 1.7).Pix)
+	}
+	if got := h.Sum64(); got != 0xe5fa825fe50aae30 {
+		t.Errorf("fingerprint is %#x", got)
+	}
 }

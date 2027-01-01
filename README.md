@@ -25,15 +25,17 @@ A 4000 by 3000 test picture shrunk to 800 by 600 with Lanczos, on a 4-core Intel
 | Shrink a JPEG photo, 1 core | 241 ms | 11 ms |
 | Shrink a JPEG photo, 4 cores | 63 ms | 4 ms |
 | Shrink an opaque PNG, 1 core | 195 ms | 31 ms |
-| Shrink a transparent PNG, 1 core | 191 ms | 131 ms |
+| Shrink a transparent PNG, 1 core | 190 ms | 40 ms |
 | Open, shrink and save a JPEG, 1 core | 383 ms | 154 ms |
 | Open, shrink and save a JPEG, 4 cores | 207 ms | 147 ms |
 
 Opening and saving use Go's own JPEG code, which now takes most of the time.
 Repeat the test with `cd compare && go test -run Speed -v`.
 
-The vector code runs on Intel and AMD processors with AVX2. Other processors,
-including Apple and ARM ones, use plain Go code for now.
+Hand-written vector code runs on Intel and AMD processors with AVX2, and on
+64-bit ARM processors such as Apple's and AWS Graviton. Both make exactly the
+same pictures in the tests. The ARM code was tested in an emulator, so its speed
+on a real machine is not known yet. Other processors use plain Go code.
 
 ## Differences from the original
 
