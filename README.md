@@ -6,8 +6,8 @@ Go, so there is no cgo and no C library to install.
 
 ![test](https://github.com/stengali/nimblepix/actions/workflows/test.yml/badge.svg)
 
-This is an early version. It is well tested but new, so try it on your own
-pictures before you rely on it.
+nimblepix is new. It is well tested, but try it on your own pictures before you
+rely on it. Details may still change before v1.0.
 
 ## Try it in five minutes
 
