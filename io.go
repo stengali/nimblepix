@@ -22,7 +22,7 @@ import (
 type Format int
 
 // The formats that Encode and Save can write. Decode and Open read them too, as
-// well as WebP (still pictures only) and any other format registered with the
+// well as WebP (the first picture if it is animated) and any other format registered with the
 // standard image package.
 const (
 	JPEG Format = iota

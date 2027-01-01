@@ -130,6 +130,7 @@ func FuzzDecode(f *testing.F) {
 		}
 		f.Add(file)
 	}
+	f.Add(animatedWebP(f))
 	var b bytes.Buffer
 	jpeg.Encode(&b, samples(40, 30)["YCbCrSubsampleRatio420"], nil)
 	exif := "\xff\xd8\xff\xe1\x00\x22Exif\x00\x00II*\x00\x08\x00\x00\x00\x01\x00\x12\x01\x03\x00\x01\x00\x00\x00\x06\x00\x00\x00\x00\x00\x00\x00"

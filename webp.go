@@ -1,19 +1,29 @@
 package nimblepix
 
 import (
+	"bufio"
 	"image"
 	"io"
 
 	"golang.org/x/image/webp"
 )
 
-// decodeWebP reads a WebP picture. Lossy ones store brightness from 16 to 235
+// decodeWebP reads a WebP picture, the first one of an animation. Lossy ones store brightness from 16 to 235
 // and colour from 16 to 240, as video does. The webp package returns these
 // numbers as they are, in an image type where they mean a range from 0 to 255,
 // so that black comes out as dark grey and white as light grey. This sets it
 // right.
 func decodeWebP(r io.Reader) (image.Image, error) {
-	img, err := webp.Decode(r)
+	br := bufio.NewReader(r)
+	if isAnimation(br) {
+		// The caller has checked the size if there is a limit.
+		frame, err := (&webpAnimation{r: br}).next()
+		if err != nil {
+			return nil, noEOF(err)
+		}
+		return frame.Image, nil
+	}
+	img, err := webp.Decode(br)
 	if err != nil {
 		return nil, err
 	}
