@@ -71,9 +71,20 @@ What is different:
 
 ## Speed
 
-Milliseconds to make an 800 by 600 picture from a 4000 by 3000 one, on one core of an Intel Xeon. Lower is better.
+Milliseconds to make an 800 by 600 picture from a 4000 by 3000 one, using one processor core. Lower is better.
+
+On a Mac with Apple's own chip (GitHub's `macos-latest` machine):
 
 | | disintegration/imaging | boxes-ltd/imaging (a maintained fork) | x/image/draw | nimblepix |
+|---|---|---|---|---|
+| Shrink a JPEG photo | 161 | 123 | 194 | **10** |
+| Shrink an opaque PNG | 141 | 103 | 159 | **24** |
+| Shrink a transparent PNG | 129 | 94 | 139 | **46** |
+| Open, shrink and save a JPEG | 326 | 282 | 352 | **65** |
+
+On an Intel Xeon server:
+
+| | disintegration/imaging | boxes-ltd/imaging | x/image/draw | nimblepix |
 |---|---|---|---|---|
 | Shrink a JPEG photo | 238 | 171 | 294 | **11** |
 | Shrink an opaque PNG | 195 | 129 | 247 | **28** |
@@ -81,6 +92,7 @@ Milliseconds to make an 800 by 600 picture from a 4000 by 3000 one, on one core 
 | Open, shrink and save a JPEG | 384 | 314 | 434 | **69** |
 
 All use the Lanczos filter, except x/image/draw, which lacks it and uses the cheaper CatmullRom.
+Transparent pictures gain least: on GitHub's ARM Linux machine they take 112 ms, against 128 ms for the fork.
 
 Repeat it on your machine, with a drawn test picture or your own photo:
 
